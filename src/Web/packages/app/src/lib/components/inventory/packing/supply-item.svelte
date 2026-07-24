@@ -63,17 +63,19 @@
     enabled = checked === true;
     onenablechange?.(enabled);
   }
+
+  // Ties the row's label to the checkbox so clicking the text still toggles it,
+  // without nesting the checkbox's own <button> inside another one.
+  const toggleId = $props.id();
 </script>
 
 <div class="group rounded-lg transition-colors {enabled ? '' : 'opacity-40'}">
   <!-- Row 1: Checkbox + label + quantity -->
-  <button
-    type="button"
-    class="flex w-full items-center gap-3 py-2.5 text-left"
-    onclick={() => toggleEnabled(!enabled)}
-  >
-    <Checkbox checked={enabled} />
-    <span class="flex-1 text-sm font-medium">{config.label}</span>
+  <div class="flex w-full items-center gap-3 py-2.5 text-left">
+    <Checkbox id={toggleId} checked={enabled} onCheckedChange={toggleEnabled} />
+    <Label for={toggleId} class="flex-1 cursor-pointer text-sm font-medium">
+      {config.label}
+    </Label>
     {#if enabled && autoQuantity > 0}
       <span
         class="inline-flex items-center rounded-md bg-primary/10 px-2 py-0.5 text-sm font-semibold tabular-nums text-primary"
@@ -81,7 +83,7 @@
         &times;{autoQuantity}
       </span>
     {/if}
-  </button>
+  </div>
 
   <!-- Row 2: Config fields -->
   {#if enabled}
@@ -116,7 +118,6 @@
             Your average change interval is {hintInterval} days
           </p>
         {/if}
-
       {:else if config.mode === "insulin"}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <div class="flex items-center gap-1.5">
@@ -152,7 +153,6 @@
             {insulinTotal}u total
           {/if}
         </p>
-
       {:else}
         <div class="flex items-center gap-1.5 text-sm">
           <Label class="text-muted-foreground text-xs">Quantity</Label>
