@@ -8,6 +8,8 @@
   import * as Select from "$lib/components/ui/select";
   import * as Command from "$lib/components/ui/command";
   import * as Collapsible from "$lib/components/ui/collapsible";
+  import LocationCombobox from "$lib/components/inventory/location-combobox.svelte";
+  import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
   import {
     Package,
     Plus,
@@ -21,6 +23,7 @@
   import {
     getOverview,
     getCatalog,
+    getLocations,
     createItem,
     restock,
     consume,
@@ -35,10 +38,26 @@
     type InventoryCatalogEntry,
   } from "$lib/api/generated/nocturne-api-client";
 
-  const overview = getOverview();
+  // Sentinel for the "no filter" option — Select needs a non-empty value to bind to.
+  const ALL_LOCATIONS = "__all__";
+
+  // Location filter: the server narrows each card to the batches held there and recounts its stock,
+  // so "what's in the travel bag?" is one query rather than a client-side tally.
+  let locationFilter = $state("");
+  const overview = $derived(
+    getOverview(locationFilter ? { location: locationFilter } : undefined)
+  );
   const items = $derived(overview.current?.items ?? []);
 
   const catalog = getCatalog();
+
+  const locationsQuery = getLocations();
+  const locations = $derived(locationsQuery.current ?? []);
+
+  // Commands invalidate the unfiltered overview only, so a filtered view has to refetch itself.
+  async function refreshFilteredOverview() {
+    if (locationFilter) await overview.refresh();
+  }
 
   // --- Category labels & ordering (source of truth is the backend enum; labels live on the frontend). ---
   const categoryLabels: Record<number, string> = {
@@ -150,23 +169,30 @@
   let addLabel = $state("");
   let addCategory = $state<number>(InventoryCategory.Insulin);
   let addThreshold = $state<number | null>(null);
-  let addQuantity = $state<number>(0);
+  // Adding an item is adding stock you have — a starting count of zero would create a card for
+  // nothing, so the field starts at one and the server rejects anything lower.
+  let addQuantity = $state<number>(1);
   let addLocation = $state("");
   let addExpiry = $state("");
+  // Remounts the expiry field between openings so it doesn't keep the previous item's text.
+  let addExpiryKey = $state(0);
   let addBusy = $state(false);
+
+  const addValid = $derived(addName.trim().length > 0 && addQuantity >= 1);
 
   function resetAdd() {
     addName = "";
     addLabel = "";
     addCategory = InventoryCategory.Insulin;
     addThreshold = null;
-    addQuantity = 0;
+    addQuantity = 1;
     addLocation = "";
     addExpiry = "";
+    addExpiryKey++;
   }
 
   async function submitAdd() {
-    if (!addName.trim() || addBusy) return;
+    if (!addValid || addBusy) return;
     addBusy = true;
     try {
       await createItem({
@@ -177,15 +203,13 @@
           lowStockThreshold: addThreshold ?? undefined,
           isFavorite: false,
         },
-        initialBatch:
-          addQuantity > 0
-            ? {
-                quantity: addQuantity,
-                location: addLocation.trim() || undefined,
-                expirationDate: addExpiry || undefined,
-              }
-            : undefined,
+        initialBatch: {
+          quantity: addQuantity,
+          location: addLocation.trim() || undefined,
+          expirationDate: addExpiry || undefined,
+        },
       });
+      await refreshFilteredOverview();
       // Reveal the section the new item landed in, since sections start collapsed.
       openCategories[addCategory] = true;
       addOpen = false;
@@ -201,13 +225,16 @@
   let restockAmount = $state<number>(1);
   let restockLocation = $state("");
   let restockExpiry = $state("");
+  let restockExpiryKey = $state(0);
   let restockBusy = $state(false);
 
   function openRestock(item: InventoryOverviewItem) {
     restockItem = item;
     restockAmount = 1;
-    restockLocation = "";
+    // Restocking while filtered is almost always restocking that location.
+    restockLocation = locationFilter;
     restockExpiry = "";
+    restockExpiryKey++;
     restockOpen = true;
   }
 
@@ -224,6 +251,7 @@
           expirationDate: restockExpiry || undefined,
         },
       });
+      await refreshFilteredOverview();
       restockOpen = false;
     } finally {
       restockBusy = false;
@@ -275,6 +303,7 @@
         reason: useIsWaste ? useReason : InventoryTransactionReason.None,
         note: useNote.trim() || undefined,
       });
+      await refreshFilteredOverview();
       useOpen = false;
     } catch (err) {
       // Insufficient stock returns 409 with a message; surface it inline.
@@ -289,6 +318,7 @@
     if (!confirm(`Delete "${item.name}" and its stock? This cannot be undone.`))
       return;
     await deleteItem(item.id);
+    await refreshFilteredOverview();
   }
 </script>
 
@@ -308,9 +338,36 @@
     </Button>
   </div>
 
+  {#if locations.length > 0}
+    <div class="flex items-center gap-2">
+      <Label for="location-filter" class="text-sm text-muted-foreground">
+        Location
+      </Label>
+      <Select.Root
+        type="single"
+        value={locationFilter}
+        onValueChange={(v) => (locationFilter = v === ALL_LOCATIONS ? "" : v)}
+      >
+        <Select.Trigger id="location-filter" class="w-[220px]">
+          {locationFilter || "All locations"}
+        </Select.Trigger>
+        <Select.Content>
+          <Select.Item value={ALL_LOCATIONS} label="All locations" />
+          {#each locations as location (location)}
+            <Select.Item value={location} label={location} />
+          {/each}
+        </Select.Content>
+      </Select.Root>
+    </div>
+  {/if}
+
   {#if items.length === 0}
     <p class="text-sm text-muted-foreground">
-      Nothing tracked yet — expand a category below to add your first supply.
+      {#if locationFilter}
+        Nothing stored in {locationFilter}.
+      {:else}
+        Nothing tracked yet — expand a category below to add your first supply.
+      {/if}
     </p>
   {/if}
 
@@ -369,8 +426,19 @@
 
                   <div class="grid grid-cols-4 gap-2 text-sm">
                     <div>
-                      <p class="text-xs text-muted-foreground">In stock</p>
-                      <p class="font-semibold">{item.inStock}</p>
+                      <p class="text-xs text-muted-foreground">
+                        {locationFilter ? "Here" : "In stock"}
+                      </p>
+                      <p class="font-semibold">
+                        {item.inStock}
+                        {#if locationFilter}
+                          <span
+                            class="text-xs font-normal text-muted-foreground"
+                          >
+                            / {item.inStockTotal}
+                          </span>
+                        {/if}
+                      </p>
                     </div>
                     <div>
                       <p class="text-xs text-muted-foreground">Threshold</p>
@@ -578,33 +646,27 @@
         </div>
         <div class="space-y-1.5">
           <Label for="add-qty">Starting quantity</Label>
-          <Input id="add-qty" type="number" min="0" bind:value={addQuantity} />
+          <Input id="add-qty" type="number" min="1" bind:value={addQuantity} />
         </div>
       </div>
-      {#if addQuantity > 0}
-        <div class="grid grid-cols-2 gap-3">
-          <div class="space-y-1.5">
-            <Label for="add-loc">Location (optional)</Label>
-            <Input
-              id="add-loc"
-              bind:value={addLocation}
-              placeholder="e.g. diabetes bag"
-            />
-          </div>
-          <div class="space-y-1.5">
-            <Label for="add-exp">Expiry (optional)</Label>
-            <Input id="add-exp" type="date" bind:value={addExpiry} />
-          </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <Label for="add-loc">Location (optional)</Label>
+          <LocationCombobox id="add-loc" bind:value={addLocation} {locations} />
         </div>
-      {/if}
+        <div class="space-y-1.5">
+          <Label for="add-exp">Expiry (optional)</Label>
+          {#key addExpiryKey}
+            <ExpiryInput id="add-exp" bind:value={addExpiry} format={fmtDate} />
+          {/key}
+        </div>
+      </div>
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (addOpen = false)}>
         Cancel
       </Button>
-      <Button onclick={submitAdd} disabled={!addName.trim() || addBusy}>
-        Add
-      </Button>
+      <Button onclick={submitAdd} disabled={!addValid || addBusy}>Add</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -629,15 +691,21 @@
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
           <Label for="restock-loc">Location (optional)</Label>
-          <Input
+          <LocationCombobox
             id="restock-loc"
             bind:value={restockLocation}
-            placeholder="e.g. drawer"
+            {locations}
           />
         </div>
         <div class="space-y-1.5">
           <Label for="restock-exp">Expiry (optional)</Label>
-          <Input id="restock-exp" type="date" bind:value={restockExpiry} />
+          {#key restockExpiryKey}
+            <ExpiryInput
+              id="restock-exp"
+              bind:value={restockExpiry}
+              format={fmtDate}
+            />
+          {/key}
         </div>
       </div>
     </div>
