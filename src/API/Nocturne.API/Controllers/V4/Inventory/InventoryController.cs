@@ -1,0 +1,279 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using OpenApi.Remote.Attributes;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories.Inventory;
+using Nocturne.Core.Models.V4.Inventory;
+
+namespace Nocturne.API.Controllers.V4.Inventory;
+
+/// <summary>
+/// Manages the tenant's supply inventory: item definitions, batches (lots/locations), stock changes,
+/// and the transaction ledger. All stock mutations go through the repository's concurrency-safe
+/// consume/restock methods. Aggregated Overview and History payloads are computed server-side.
+/// </summary>
+[ApiController]
+[Tags("Inventory")]
+[Route("api/v4/inventory")]
+[Authorize]
+[Produces("application/json")]
+public class InventoryController : ControllerBase
+{
+    private readonly IInventoryRepository _repo;
+
+    /// <summary>Initializes a new instance of the <see cref="InventoryController"/> class.</summary>
+    public InventoryController(IInventoryRepository repo)
+    {
+        _repo = repo;
+    }
+
+    #region Overview
+
+    /// <summary>
+    /// Overview payload: every stocked item with summed stock, low-stock state, next expiry, and its
+    /// open batches. The frontend groups by category and renders cards; it computes nothing itself.
+    /// </summary>
+    [HttpGet("overview")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(InventoryOverview), StatusCodes.Status200OK)]
+    public async Task<ActionResult<InventoryOverview>> GetOverview(CancellationToken cancellationToken = default)
+    {
+        var items = (await _repo.GetAllItemsAsync(cancellationToken)).ToList();
+
+        var cards = new List<InventoryOverviewItem>(items.Count);
+        foreach (var item in items)
+        {
+            var openBatches = (await _repo.GetOpenBatchesAsync(item.Id, cancellationToken)).ToList();
+            var inStock = openBatches.Sum(b => b.Quantity);
+            var nextExpiry = openBatches
+                .Where(b => b.ExpirationDate is not null)
+                .Select(b => b.ExpirationDate!.Value)
+                .DefaultIfEmpty()
+                .Min();
+
+            cards.Add(new InventoryOverviewItem
+            {
+                Id = item.Id,
+                Category = item.Category,
+                Name = item.Name,
+                Label = item.Label,
+                InStock = inStock,
+                LowStockThreshold = item.LowStockThreshold,
+                IsLow = item.LowStockThreshold is { } threshold && inStock <= threshold,
+                NextExpiry = nextExpiry == default ? null : nextExpiry,
+                ProjectedRunOut = null, // Run-out projection wired as a fast follow (see plan).
+                LinkedTrackerDefinitionId = item.LinkedTrackerDefinitionId,
+                LinkedPatientInsulinId = item.LinkedPatientInsulinId,
+                OpenBatches = openBatches,
+            });
+        }
+
+        return Ok(new InventoryOverview(cards));
+    }
+
+    #endregion
+
+    #region History
+
+    /// <summary>
+    /// History payload: upcoming expirations (open batches with a date, soonest first) and the
+    /// filterable transaction ledger.
+    /// </summary>
+    [HttpGet("history")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(InventoryHistory), StatusCodes.Status200OK)]
+    public async Task<ActionResult<InventoryHistory>> GetHistory(
+        [FromQuery] InventoryTransactionType? type = null,
+        [FromQuery] int limit = 100,
+        [FromQuery] int offset = 0,
+        CancellationToken cancellationToken = default)
+    {
+        limit = Math.Clamp(limit, 1, 500);
+        offset = Math.Max(0, offset);
+
+        var items = (await _repo.GetAllItemsAsync(cancellationToken)).ToList();
+        var nameById = items.ToDictionary(i => i.Id, i => i.Name);
+
+        var expirations = new List<InventoryExpiringBatch>();
+        foreach (var item in items)
+        {
+            var openBatches = await _repo.GetOpenBatchesAsync(item.Id, cancellationToken);
+            foreach (var b in openBatches.Where(b => b.ExpirationDate is not null))
+            {
+                expirations.Add(new InventoryExpiringBatch
+                {
+                    BatchId = b.Id,
+                    ItemDefinitionId = item.Id,
+                    ItemName = item.Name,
+                    Remaining = b.Quantity,
+                    ExpirationDate = b.ExpirationDate!.Value,
+                    BatchLotNumber = b.BatchLotNumber,
+                    Location = b.Location,
+                });
+            }
+        }
+
+        var ledger = (await _repo.GetTransactionsAsync(type, limit, offset, cancellationToken))
+            .Select(t => new InventoryLedgerEntry
+            {
+                Transaction = t,
+                ItemName = nameById.TryGetValue(t.ItemDefinitionId, out var name) ? name : "(deleted item)",
+            })
+            .ToList();
+
+        return Ok(new InventoryHistory
+        {
+            UpcomingExpirations = expirations.OrderBy(e => e.ExpirationDate).ToList(),
+            Ledger = ledger,
+        });
+    }
+
+    #endregion
+
+    #region Items
+
+    /// <summary>Lists the tenant's inventory item definitions.</summary>
+    [HttpGet("items")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(IEnumerable<InventoryItemDefinition>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<InventoryItemDefinition>>> GetItems(CancellationToken cancellationToken = default)
+    {
+        var items = await _repo.GetAllItemsAsync(cancellationToken);
+        return Ok(items);
+    }
+
+    /// <summary>
+    /// Returns the starter catalog of common supplies for the Add Item picker. Static, read-only demo
+    /// data (not per-tenant); picking an entry pre-fills the manual Add Item dialog on the frontend.
+    /// </summary>
+    [HttpGet("catalog")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(IEnumerable<InventoryCatalogEntry>), StatusCodes.Status200OK)]
+    public ActionResult<IEnumerable<InventoryCatalogEntry>> GetCatalog()
+    {
+        return Ok(InventoryCatalog.Entries);
+    }
+
+    /// <summary>
+    /// Creates an item definition and, when <see cref="CreateInventoryItemRequest.InitialBatch"/> is
+    /// supplied, its first batch in the same call (the Add Item dialog's final step).
+    /// </summary>
+    [HttpPost("items")]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory"])]
+    [ProducesResponseType(typeof(InventoryItemDefinition), StatusCodes.Status201Created)]
+    public async Task<ActionResult<InventoryItemDefinition>> CreateItem(
+        [FromBody] CreateInventoryItemRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var created = await _repo.CreateItemAsync(request.Item, WriteOrigin.Live, cancellationToken);
+
+        if (request.InitialBatch is { } batch && request.InitialBatch.Quantity > 0)
+        {
+            await _repo.RestockAsync(new InventoryRestockRequest
+            {
+                ItemDefinitionId = created.Id,
+                Amount = batch.Quantity,
+                NewBatch = batch,
+                Actor = User.Identity?.Name,
+            }, WriteOrigin.Live, cancellationToken);
+        }
+
+        return CreatedAtAction(nameof(GetItems), created);
+    }
+
+    /// <summary>Updates an item definition's metadata (name, label, threshold, links).</summary>
+    [HttpPut("items/{id:guid}")]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetItems"])]
+    [ProducesResponseType(typeof(InventoryItemDefinition), StatusCodes.Status200OK)]
+    public async Task<ActionResult<InventoryItemDefinition>> UpdateItem(
+        Guid id,
+        [FromBody] InventoryItemDefinition model,
+        CancellationToken cancellationToken = default)
+    {
+        var updated = await _repo.UpdateItemAsync(id, model, WriteOrigin.Live, cancellationToken);
+        return Ok(updated);
+    }
+
+    /// <summary>Soft-deletes an item definition and its batches.</summary>
+    [HttpDelete("items/{id:guid}")]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory"])]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<ActionResult> DeleteItem(Guid id, CancellationToken cancellationToken = default)
+    {
+        await _repo.DeleteItemAsync(id, WriteOrigin.Live, cancellationToken);
+        return NoContent();
+    }
+
+    #endregion
+
+    #region Stock actions
+
+    /// <summary>
+    /// Adds stock — either a new batch or a top-up of an existing one. Writes a Restock ledger row.
+    /// </summary>
+    [HttpPost("restock")]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory"])]
+    [ProducesResponseType(typeof(InventoryStockChange), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<InventoryStockChange>> Restock(
+        [FromBody] InventoryRestockRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        request.Actor ??= User.Identity?.Name;
+        try
+        {
+            var change = await _repo.RestockAsync(request, WriteOrigin.Live, cancellationToken);
+            return Ok(change);
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    /// <summary>
+    /// Removes stock from a specific batch — a manual "use", auto-use, or waste/adjustment. Rejects
+    /// (409) if the batch lacks the requested quantity; stock never goes negative.
+    /// </summary>
+    [HttpPost("consume")]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory"])]
+    [ProducesResponseType(typeof(InventoryStockChange), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<InventoryStockChange>> Consume(
+        [FromBody] InventoryConsumeRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        request.Actor ??= User.Identity?.Name;
+        var result = await _repo.ConsumeAsync(request, WriteOrigin.Live, cancellationToken);
+
+        return result.Status switch
+        {
+            InventoryStockResultStatus.Success => Ok(result.Change),
+            InventoryStockResultStatus.NotFound => NotFound(),
+            InventoryStockResultStatus.InsufficientStock => Conflict(new ProblemDetails
+            {
+                Title = "Insufficient stock",
+                Detail = "The selected batch does not have enough stock for this operation.",
+                Status = StatusCodes.Status409Conflict,
+            }),
+            _ => StatusCode(StatusCodes.Status500InternalServerError),
+        };
+    }
+
+    #endregion
+}
+
+/// <summary>
+/// Body for creating an inventory item. The Add Item dialog only ever adds the tenant's own stock, so
+/// the optional <see cref="InitialBatch"/> carries the first count/lot/expiry/location alongside the
+/// item metadata.
+/// </summary>
+public sealed class CreateInventoryItemRequest
+{
+    /// <summary>The item definition to create.</summary>
+    public required InventoryItemDefinition Item { get; set; }
+
+    /// <summary>Optional first batch to stock immediately (its Quantity becomes the initial count).</summary>
+    public InventoryBatch? InitialBatch { get; set; }
+}
