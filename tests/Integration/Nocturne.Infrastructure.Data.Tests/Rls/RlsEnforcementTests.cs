@@ -49,6 +49,50 @@ public class RlsEnforcementTests
     }
 
     [Fact]
+    public async Task VerifyRls_Throws_WhenTableHasOnlyRestrictivePolicy()
+    {
+        // Reproduces the failure mode where a migration forgets the permissive
+        // tenant_isolation policy: the startup share reconciler still runs
+        // ENABLE/FORCE RLS and adds a RESTRICTIVE-only policy, leaving the table
+        // with RLS on and no permissive policy — so it default-denies every read
+        // and write. Counting all policies would miss this; VerifyRlsAsync must
+        // count permissive policies and fail loud.
+        const string table = "rls_restrictive_only_probe";
+        await using var conn = await _fx.OpenMigratorConnectionAsync();
+
+        await using (var setup = conn.CreateCommand())
+        {
+            setup.CommandText = $"""
+                DROP TABLE IF EXISTS {table};
+                CREATE TABLE {table} (id uuid PRIMARY KEY, tenant_id uuid NOT NULL);
+                ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE {table} FORCE ROW LEVEL SECURITY;
+                CREATE POLICY only_restrictive ON {table} AS RESTRICTIVE FOR SELECT USING (true);
+                """;
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            var act = () => DatabaseInitializationExtensions.VerifyRlsAsync(
+                conn,
+                new[] { table },
+                NullLogger.Instance);
+
+            (await act.Should().ThrowAsync<InvalidOperationException>(
+                    "a table with RLS enabled but no permissive policy default-denies all access"))
+                .Which.Message.Should().Contain("no permissive policy defined on")
+                .And.Contain(table);
+        }
+        finally
+        {
+            await using var teardown = conn.CreateCommand();
+            teardown.CommandText = $"DROP TABLE IF EXISTS {table};";
+            await teardown.ExecuteNonQueryAsync();
+        }
+    }
+
+    [Fact]
     public async Task AppRole_WithoutTenantContext_SeesZeroRows()
     {
         var tenant = Guid.NewGuid();

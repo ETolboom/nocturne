@@ -274,9 +274,9 @@ public static class DatabaseInitializationExtensions
 
     /// <summary>
     /// Verifies that every supplied tenant-scoped table has Row Level Security
-    /// enabled, forced, and at least one policy. Also checks table ownership and
-    /// default privileges, and warns if the connected database user is a superuser
-    /// or has BYPASSRLS.
+    /// enabled, forced, and at least one permissive policy. Also checks table
+    /// ownership and default privileges, and warns if the connected database user
+    /// is a superuser or has BYPASSRLS.
     ///
     /// Runs at API startup after migrations so accidentally adding a new
     /// tenant-scoped table without an accompanying RLS migration fails loud
@@ -313,13 +313,19 @@ public static class DatabaseInitializationExtensions
 
         // pg_class.relrowsecurity = ENABLE ROW LEVEL SECURITY
         // pg_class.relforcerowsecurity = FORCE ROW LEVEL SECURITY (applies to table owner too)
-        // A table without a policy silently rejects all rows instead of filtering,
-        // which is safer but still a bug worth catching.
+        // pg_policy.polpermissive distinguishes PERMISSIVE (grants access) from
+        // RESTRICTIVE (further narrows it). We count PERMISSIVE policies specifically:
+        // with RLS enabled, a table whose only policies are RESTRICTIVE (e.g. the
+        // share-category read policy the startup reconciler adds to every table)
+        // has no permissive policy and so default-denies EVERY read and write. That
+        // is the exact failure mode of a tenant table whose migration forgot to
+        // create the permissive tenant_isolation policy; counting all policies would
+        // mask it because the restrictive policy alone satisfies COUNT(*) > 0.
         const string sql = """
             SELECT c.relname,
                    c.relrowsecurity,
                    c.relforcerowsecurity,
-                   (SELECT COUNT(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policy_count
+                   (SELECT COUNT(*) FROM pg_policy p WHERE p.polrelid = c.oid AND p.polpermissive) AS permissive_policy_count
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'public'
@@ -327,7 +333,7 @@ public static class DatabaseInitializationExtensions
               AND c.relname = ANY(@tables);
             """;
 
-        var rows = new List<(string Table, bool RlsEnabled, bool RlsForced, long PolicyCount)>();
+        var rows = new List<(string Table, bool RlsEnabled, bool RlsForced, long PermissivePolicyCount)>();
 
         await using (var cmd = connection.CreateCommand())
         {
@@ -352,7 +358,7 @@ public static class DatabaseInitializationExtensions
         var missing = tables.Where(t => !foundTables.Contains(t)).ToArray();
         var notEnabled = rows.Where(r => !r.RlsEnabled).Select(r => r.Table).ToArray();
         var notForced = rows.Where(r => r.RlsEnabled && !r.RlsForced).Select(r => r.Table).ToArray();
-        var noPolicy = rows.Where(r => r.RlsEnabled && r.PolicyCount == 0).Select(r => r.Table).ToArray();
+        var noPermissivePolicy = rows.Where(r => r.RlsEnabled && r.PermissivePolicyCount == 0).Select(r => r.Table).ToArray();
 
         var problems = new List<string>();
         if (missing.Length > 0)
@@ -367,15 +373,15 @@ public static class DatabaseInitializationExtensions
         {
             problems.Add($"FORCE ROW LEVEL SECURITY not set on: {string.Join(", ", notForced)}");
         }
-        if (noPolicy.Length > 0)
+        if (noPermissivePolicy.Length > 0)
         {
-            problems.Add($"no policy defined on: {string.Join(", ", noPolicy)}");
+            problems.Add($"no permissive policy defined on: {string.Join(", ", noPermissivePolicy)}");
         }
 
         if (problems.Count > 0)
         {
             var message =
-                "Row Level Security self-check failed. Tenant-scoped tables must have RLS enabled, forced, and at least one policy. " +
+                "Row Level Security self-check failed. Tenant-scoped tables must have RLS enabled, forced, and at least one permissive policy. " +
                 string.Join("; ", problems) +
                 ". Add a migration that runs ENABLE + FORCE ROW LEVEL SECURITY and creates a tenant_isolation policy.";
             logger.LogCritical("{Message}", message);
