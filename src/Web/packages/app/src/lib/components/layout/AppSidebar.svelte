@@ -233,13 +233,7 @@
       children: [
         { title: "Overview", href: "/inventory", icon: PackageSearch, strict: true },
         { title: "History", href: "/inventory/history", icon: HistoryIcon },
-      ],
-    },
-    {
-      title: "Tools",
-      icon: Wrench,
-      children: [
-        { title: "Packing", href: "/tools/packing", icon: Wrench },
+        { title: "Packing Calculator", href: "/inventory/packing", icon: Wrench },
       ],
     },
     );

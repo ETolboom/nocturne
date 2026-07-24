@@ -94,7 +94,7 @@
 <div class="container mx-auto p-6 max-w-2xl space-y-5">
   <!-- Header -->
   <div class="flex flex-col gap-3">
-    <Button variant="ghost" size="sm" href="/tools/packing" class="gap-1 -ml-2 w-fit">
+    <Button variant="ghost" size="sm" href="/inventory/packing" class="gap-1 -ml-2 w-fit">
       <ArrowLeft class="h-4 w-4" />
       Back to calculator
     </Button>
@@ -115,7 +115,7 @@
     <Card>
       <CardContent class="pt-6 text-center">
         <p class="text-muted-foreground">No items in this list.</p>
-        <Button variant="outline" href="/tools/packing" class="mt-4">
+        <Button variant="outline" href="/inventory/packing" class="mt-4">
           Go to calculator
         </Button>
       </CardContent>

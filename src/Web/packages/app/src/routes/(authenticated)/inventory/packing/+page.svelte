@@ -14,8 +14,8 @@
     Info,
     ListChecks,
   } from "lucide-svelte";
-  import SupplyCategory from "$lib/components/tools/packing/supply-category.svelte";
-  import { categories } from "$lib/components/tools/packing/packing-config";
+  import SupplyCategory from "$lib/components/inventory/packing/supply-category.svelte";
+  import { categories } from "$lib/components/inventory/packing/packing-config";
   import { getPackingHints } from "./packing.remote";
 
   const hintsQuery = getPackingHints();
@@ -54,7 +54,7 @@
     });
 
     const encoded = btoa(JSON.stringify(items));
-    goto(`/tools/packing/list?d=${encodeURIComponent(encoded)}`);
+    goto(`/inventory/packing/list?d=${encodeURIComponent(encoded)}`);
   }
 
   const totalItems = $derived(
