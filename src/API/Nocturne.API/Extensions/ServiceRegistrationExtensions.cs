@@ -607,6 +607,11 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IPatientDeviceRepository, PatientDeviceRepository>();
         services.AddScoped<IPatientInsulinRepository, PatientInsulinRepository>();
 
+        // V4 Inventory
+        services.AddScoped<
+            Nocturne.Core.Contracts.V4.Repositories.Inventory.IInventoryRepository,
+            Nocturne.Infrastructure.Data.Repositories.V4.Inventory.InventoryRepository>();
+
         // Glucose processing
         services.AddScoped<IGlucoseProcessingConfigProvider, GlucoseProcessingConfigProvider>();
         services.AddScoped<IGlucoseProcessingResolver, GlucoseProcessingResolver>();
