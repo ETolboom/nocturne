@@ -38,6 +38,8 @@
     ShieldCheck,
     Building2,
     Wrench,
+    Package,
+    PackageSearch,
     HeartPulse,
     ListChecks,
     Shield,
@@ -224,6 +226,14 @@
       title: "Meals",
       href: "/meals",
       icon: Utensils,
+    },
+    {
+      title: "Inventory",
+      icon: Package,
+      children: [
+        { title: "Overview", href: "/inventory", icon: PackageSearch, strict: true },
+        { title: "History", href: "/inventory/history", icon: HistoryIcon },
+      ],
     },
     {
       title: "Tools",
