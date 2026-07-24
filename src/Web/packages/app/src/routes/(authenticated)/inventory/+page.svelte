@@ -188,7 +188,8 @@
     addCategory = InventoryCategory.Insulin;
     addThreshold = null;
     addQuantity = 1;
-    addLocation = "";
+    // Adding while filtered is adding to the place you're looking at, same as restocking.
+    addLocation = locationFilter;
     addExpiry = "";
     addExpiryKey++;
   }
