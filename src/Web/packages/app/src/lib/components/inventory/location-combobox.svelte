@@ -46,11 +46,13 @@
 <Popover.Root bind:open>
   <Popover.Trigger bind:ref={triggerRef}>
     {#snippet child({ props }: { props: Record<string, unknown> })}
+      <!-- {...props} first: the trigger passes its own class, which would otherwise
+           drop the width and leave the button sized to the word "None". -->
       <Button
+        {...props}
         {id}
         variant="outline"
         class="w-full justify-between font-normal"
-        {...props}
         role="combobox"
         aria-expanded={open}
       >
@@ -61,7 +63,9 @@
       </Button>
     {/snippet}
   </Popover.Trigger>
-  <Popover.Content class="w-(--bits-popover-anchor-width) p-0">
+  <!-- Matches the trigger, but never narrower than a readable list: the trigger sits in a
+       half-width dialog column, and location names are longer than it. -->
+  <Popover.Content class="w-(--bits-popover-anchor-width) min-w-60 p-0">
     <Command.Root shouldFilter={false}>
       <Command.Input
         placeholder="Search or add a location..."

@@ -8,9 +8,13 @@
   import * as Select from "$lib/components/ui/select";
   import * as Command from "$lib/components/ui/command";
   import * as Collapsible from "$lib/components/ui/collapsible";
+  import * as Popover from "$lib/components/ui/popover";
   import LocationCombobox from "$lib/components/inventory/location-combobox.svelte";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
+  import { cn } from "$lib/utils";
   import {
+    Check,
+    MapPin,
     Package,
     Plus,
     RefreshCw,
@@ -38,12 +42,10 @@
     type InventoryCatalogEntry,
   } from "$lib/api/generated/nocturne-api-client";
 
-  // Sentinel for the "no filter" option — Select needs a non-empty value to bind to.
-  const ALL_LOCATIONS = "__all__";
-
   // Location filter: the server narrows each card to the batches held there and recounts its stock,
-  // so "what's in the travel bag?" is one query rather than a client-side tally.
+  // so "what's in the travel bag?" is one query rather than a client-side tally. "" is no filter.
   let locationFilter = $state("");
+  let locationFilterOpen = $state(false);
   const overview = $derived(
     getOverview(locationFilter ? { location: locationFilter } : undefined)
   );
@@ -332,34 +334,45 @@
         Track supply stock, batches, expirations, and automatic consumption.
       </p>
     </div>
-    <Button onclick={() => openPicker()}>
-      <Plus class="h-4 w-4" />
-      Add item
-    </Button>
-  </div>
-
-  {#if locations.length > 0}
     <div class="flex items-center gap-2">
-      <Label for="location-filter" class="text-sm text-muted-foreground">
-        Location
-      </Label>
-      <Select.Root
-        type="single"
-        value={locationFilter}
-        onValueChange={(v) => (locationFilter = v === ALL_LOCATIONS ? "" : v)}
-      >
-        <Select.Trigger id="location-filter" class="w-[220px]">
-          {locationFilter || "All locations"}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value={ALL_LOCATIONS} label="All locations" />
-          {#each locations as location (location)}
-            <Select.Item value={location} label={location} />
-          {/each}
-        </Select.Content>
-      </Select.Root>
+      {#if locations.length > 0}
+        <Popover.Root bind:open={locationFilterOpen}>
+          <Popover.Trigger>
+            {#snippet child({ props }: { props: Record<string, unknown> })}
+              <Button {...props} variant="outline" class="gap-1.5">
+                <MapPin class="h-4 w-4" />
+                {locationFilter || "All locations"}
+              </Button>
+            {/snippet}
+          </Popover.Trigger>
+          <Popover.Content class="w-56 p-1" align="end">
+            {#each ["", ...locations] as location (location)}
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                onclick={() => {
+                  locationFilter = location;
+                  locationFilterOpen = false;
+                }}
+              >
+                <Check
+                  class={cn(
+                    "h-4 w-4 shrink-0",
+                    locationFilter !== location && "text-transparent"
+                  )}
+                />
+                <span class="truncate">{location || "All locations"}</span>
+              </button>
+            {/each}
+          </Popover.Content>
+        </Popover.Root>
+      {/if}
+      <Button onclick={() => openPicker()}>
+        <Plus class="h-4 w-4" />
+        Add item
+      </Button>
     </div>
-  {/if}
+  </div>
 
   {#if items.length === 0}
     <p class="text-sm text-muted-foreground">
