@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Entities.V4.Inventory;
 using Nocturne.Infrastructure.Data.ValueGenerators;
 
 namespace Nocturne.Infrastructure.Data;
@@ -454,6 +455,23 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// Gets or sets the PatientInsulins table for patient insulin records (rapid-acting, long-acting, etc.)
     /// </summary>
     public DbSet<PatientInsulinEntity> PatientInsulins { get; set; }
+
+    // V4 Inventory Models
+
+    /// <summary>
+    /// Gets or sets the InventoryItemDefinitions table (one row per distinct supply the tenant stocks).
+    /// </summary>
+    public DbSet<InventoryItemDefinitionEntity> InventoryItemDefinitions { get; set; }
+
+    /// <summary>
+    /// Gets or sets the InventoryBatches table (one row per lot/expiry/location of a supply).
+    /// </summary>
+    public DbSet<InventoryBatchEntity> InventoryBatches { get; set; }
+
+    /// <summary>
+    /// Gets or sets the InventoryTransactions table (append-only stock-change ledger).
+    /// </summary>
+    public DbSet<InventoryTransactionEntity> InventoryTransactions { get; set; }
 
     // Multitenancy entities
 
@@ -2075,6 +2093,37 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         modelBuilder.Entity<PatientInsulinEntity>()
             .HasIndex(e => new { e.TenantId, e.IsCurrent })
             .HasDatabaseName("ix_patient_insulins_tenant_is_current");
+
+        // Inventory: Overview groups item definitions by category per tenant.
+        modelBuilder.Entity<InventoryItemDefinitionEntity>()
+            .HasIndex(e => new { e.TenantId, e.Category })
+            .HasDatabaseName("ix_inventory_item_definitions_tenant_category");
+
+        // Inventory batches: fetch open batches for an item (FEFO/expiry ordering happens in-query).
+        modelBuilder.Entity<InventoryBatchEntity>()
+            .HasIndex(e => new { e.TenantId, e.ItemDefinitionId })
+            .HasDatabaseName("ix_inventory_batches_tenant_item");
+
+        // Non-negative stock enforced at the database level (defense in depth behind the guarded UPDATE).
+        modelBuilder.Entity<InventoryBatchEntity>()
+            .ToTable(t => t.HasCheckConstraint("ck_inventory_batches_quantity_non_negative", "quantity >= 0"));
+
+        // Cascade batches when their item definition is removed. Explicit FK because the auto-wired
+        // tenant FK only covers the tenant relationship, not this inter-inventory one.
+        modelBuilder.Entity<InventoryBatchEntity>()
+            .HasOne(b => b.ItemDefinition)
+            .WithMany(d => d.Batches)
+            .HasForeignKey(b => b.ItemDefinitionId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Inventory ledger: global tenant ledger (History screen) and per-item ledger, newest first.
+        modelBuilder.Entity<InventoryTransactionEntity>()
+            .HasIndex(e => new { e.TenantId, e.SysCreatedAt })
+            .HasDatabaseName("ix_inventory_transactions_tenant_created");
+
+        modelBuilder.Entity<InventoryTransactionEntity>()
+            .HasIndex(e => new { e.TenantId, e.ItemDefinitionId })
+            .HasDatabaseName("ix_inventory_transactions_tenant_item");
 
         // Alert Engine indexes
 
