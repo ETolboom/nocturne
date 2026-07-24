@@ -124,6 +124,22 @@ public class InventoryRepository : IInventoryRepository
     }
 
     /// <inheritdoc />
+    public async Task<IEnumerable<string>> GetLocationsAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var locations = await ctx.InventoryBatches
+            .AsNoTracking()
+            .Where(b => b.Quantity > 0 && b.Location != null && b.Location != "")
+            .Select(b => b.Location!)
+            .Distinct()
+            .ToListAsync(ct);
+
+        // Case-insensitive ordering in memory: Postgres collation would otherwise decide it, and the
+        // picker should read the same regardless of the database's locale.
+        return locations.OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <inheritdoc />
     public async Task<InventoryStockChange> RestockAsync(InventoryRestockRequest request, WriteOrigin origin, CancellationToken ct = default)
     {
         if (request.Amount <= 0)

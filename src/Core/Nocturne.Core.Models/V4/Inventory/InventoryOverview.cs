@@ -25,13 +25,27 @@ public sealed record InventoryOverviewItem
     /// <summary>Free-text label/subtype shown under the name.</summary>
     public string? Label { get; init; }
 
-    /// <summary>Total on-hand count summed across all open batches.</summary>
+    /// <summary>
+    /// On-hand count summed across the open batches this payload covers. When the Overview is
+    /// filtered by location this is the count <em>at that location</em>; otherwise it equals
+    /// <see cref="InStockTotal"/>.
+    /// </summary>
     public required int InStock { get; init; }
+
+    /// <summary>
+    /// On-hand count across every open batch regardless of location — what
+    /// <see cref="LowStockThreshold"/> and <see cref="IsLow"/> are measured against. Lets a
+    /// location-filtered card show "3 here of 12 total" without the frontend summing anything.
+    /// </summary>
+    public required int InStockTotal { get; init; }
 
     /// <summary>Low-stock threshold, if set.</summary>
     public int? LowStockThreshold { get; init; }
 
-    /// <summary>True when a threshold is set and <see cref="InStock"/> is at or below it.</summary>
+    /// <summary>
+    /// True when a threshold is set and <see cref="InStockTotal"/> is at or below it. Low stock is a
+    /// property of the item, not of a location, so it is unaffected by the location filter.
+    /// </summary>
     public required bool IsLow { get; init; }
 
     /// <summary>The soonest expiration date across open batches, if any batch carries one.</summary>

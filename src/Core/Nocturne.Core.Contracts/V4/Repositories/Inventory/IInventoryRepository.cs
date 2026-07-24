@@ -35,6 +35,13 @@ public interface IInventoryRepository
     Task<IEnumerable<InventoryBatch>> GetBatchesForItemAsync(Guid itemDefinitionId, CancellationToken ct = default);
 
     /// <summary>
+    /// Returns the distinct storage locations currently in use across the tenant's open batches,
+    /// alphabetically. <see cref="InventoryBatch.Location"/> is free text with no taxonomy, so this is
+    /// what the UI offers as suggestions instead of letting the user retype (and misspell) one.
+    /// </summary>
+    Task<IEnumerable<string>> GetLocationsAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Adds stock. If <paramref name="batchId"/> is supplied, tops up that batch atomically; otherwise
     /// creates a new batch from <paramref name="batch"/>. Writes a Restock ledger row in the same
     /// transaction and returns the resulting batch plus the ledger entry.

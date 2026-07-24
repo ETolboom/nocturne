@@ -33,18 +33,38 @@ public class InventoryController : ControllerBase
     /// Overview payload: every stocked item with summed stock, low-stock state, next expiry, and its
     /// open batches. The frontend groups by category and renders cards; it computes nothing itself.
     /// </summary>
+    /// <param name="location">
+    /// Optional storage location filter (exact, case-insensitive). When supplied, only items holding
+    /// stock at that location are returned, and each card's batches, stock count and next expiry cover
+    /// that location alone — the "what's in my travel bag?" view.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     [HttpGet("overview")]
     [RemoteQuery]
     [ProducesResponseType(typeof(InventoryOverview), StatusCodes.Status200OK)]
-    public async Task<ActionResult<InventoryOverview>> GetOverview(CancellationToken cancellationToken = default)
+    public async Task<ActionResult<InventoryOverview>> GetOverview(
+        [FromQuery] string? location = null,
+        CancellationToken cancellationToken = default)
     {
+        var filter = string.IsNullOrWhiteSpace(location) ? null : location.Trim();
         var items = (await _repo.GetAllItemsAsync(cancellationToken)).ToList();
 
         var cards = new List<InventoryOverviewItem>(items.Count);
         foreach (var item in items)
         {
-            var openBatches = (await _repo.GetOpenBatchesAsync(item.Id, cancellationToken)).ToList();
-            var inStock = openBatches.Sum(b => b.Quantity);
+            var allOpenBatches = (await _repo.GetOpenBatchesAsync(item.Id, cancellationToken)).ToList();
+            var inStockTotal = allOpenBatches.Sum(b => b.Quantity);
+
+            // The threshold is a property of the item, so low stock is always judged on the total —
+            // only the visible batches and their count narrow to the filtered location.
+            var openBatches = filter is null
+                ? allOpenBatches
+                : allOpenBatches.Where(b => string.Equals(b.Location, filter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            if (filter is not null && openBatches.Count == 0)
+                continue;
+
+            var inStock = filter is null ? inStockTotal : openBatches.Sum(b => b.Quantity);
             var nextExpiry = openBatches
                 .Where(b => b.ExpirationDate is not null)
                 .Select(b => b.ExpirationDate!.Value)
@@ -58,8 +78,9 @@ public class InventoryController : ControllerBase
                 Name = item.Name,
                 Label = item.Label,
                 InStock = inStock,
+                InStockTotal = inStockTotal,
                 LowStockThreshold = item.LowStockThreshold,
-                IsLow = item.LowStockThreshold is { } threshold && inStock <= threshold,
+                IsLow = item.LowStockThreshold is { } threshold && inStockTotal <= threshold,
                 NextExpiry = nextExpiry == default ? null : nextExpiry,
                 ProjectedRunOut = null, // Run-out projection wired as a fast follow (see plan).
                 LinkedTrackerDefinitionId = item.LinkedTrackerDefinitionId,
@@ -69,6 +90,20 @@ public class InventoryController : ControllerBase
         }
 
         return Ok(new InventoryOverview(cards));
+    }
+
+    /// <summary>
+    /// The distinct storage locations currently holding stock. Locations are free text, so the Add /
+    /// Restock dialogs offer these as suggestions (rather than letting the user retype and fork
+    /// "car" into "Car"), and the Overview offers them as a filter.
+    /// </summary>
+    [HttpGet("locations")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(IEnumerable<string>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IEnumerable<string>>> GetLocations(CancellationToken cancellationToken = default)
+    {
+        var locations = await _repo.GetLocationsAsync(cancellationToken);
+        return Ok(locations);
     }
 
     #endregion
@@ -159,15 +194,26 @@ public class InventoryController : ControllerBase
     /// supplied, its first batch in the same call (the Add Item dialog's final step).
     /// </summary>
     [HttpPost("items")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory", "GetLocations"])]
     [ProducesResponseType(typeof(InventoryItemDefinition), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InventoryItemDefinition>> CreateItem(
         [FromBody] CreateInventoryItemRequest request,
         CancellationToken cancellationToken = default)
     {
+        // An initial batch of zero is a batch that stocks nothing — reject it rather than silently
+        // dropping it, so the caller learns the item was created without the stock it asked for.
+        if (request.InitialBatch is { Quantity: <= 0 })
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Invalid starting quantity",
+                Detail = "The starting quantity must be at least 1.",
+                Status = StatusCodes.Status400BadRequest,
+            });
+
         var created = await _repo.CreateItemAsync(request.Item, WriteOrigin.Live, cancellationToken);
 
-        if (request.InitialBatch is { } batch && request.InitialBatch.Quantity > 0)
+        if (request.InitialBatch is { } batch)
         {
             await _repo.RestockAsync(new InventoryRestockRequest
             {
@@ -196,7 +242,7 @@ public class InventoryController : ControllerBase
 
     /// <summary>Soft-deletes an item definition and its batches.</summary>
     [HttpDelete("items/{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory", "GetLocations"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteItem(Guid id, CancellationToken cancellationToken = default)
     {
@@ -212,7 +258,7 @@ public class InventoryController : ControllerBase
     /// Adds stock — either a new batch or a top-up of an existing one. Writes a Restock ledger row.
     /// </summary>
     [HttpPost("restock")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory", "GetLocations"])]
     [ProducesResponseType(typeof(InventoryStockChange), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<InventoryStockChange>> Restock(
@@ -236,7 +282,7 @@ public class InventoryController : ControllerBase
     /// (409) if the batch lacks the requested quantity; stock never goes negative.
     /// </summary>
     [HttpPost("consume")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory", "GetLocations"])]
     [ProducesResponseType(typeof(InventoryStockChange), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
