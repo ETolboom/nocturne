@@ -40,6 +40,7 @@
     Wrench,
     Package,
     PackageSearch,
+    MapPin,
     HeartPulse,
     ListChecks,
     Shield,
@@ -232,6 +233,7 @@
       icon: Package,
       children: [
         { title: "Overview", href: "/inventory", icon: PackageSearch, strict: true },
+        { title: "Stashes", href: "/inventory/locations", icon: MapPin },
         { title: "History", href: "/inventory/history", icon: HistoryIcon },
         { title: "Packing Calculator", href: "/inventory/packing", icon: Wrench },
       ],

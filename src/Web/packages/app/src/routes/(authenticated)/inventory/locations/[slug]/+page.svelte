@@ -1,0 +1,336 @@
+<script lang="ts">
+  import { page } from "$app/state";
+  import { Button } from "$lib/components/ui/button";
+  import { Card, CardContent } from "$lib/components/ui/card";
+  import { Input } from "$lib/components/ui/input";
+  import { Label } from "$lib/components/ui/label";
+  import * as Dialog from "$lib/components/ui/dialog";
+  import * as Select from "$lib/components/ui/select";
+  import ItemCard from "$lib/components/inventory/item-card.svelte";
+  import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
+  import { ArrowLeft, MapPin, Package } from "lucide-svelte";
+  import {
+    getLocationDetail,
+    restock,
+    consume,
+  } from "$api/generated/inventories.generated.remote";
+  import {
+    InventoryTransactionReason,
+    InventoryTransactionType,
+    type InventoryBatch,
+    type InventoryLocationItem,
+  } from "$lib/api/generated/nocturne-api-client";
+
+  const slug = $derived(page.params.slug ?? "");
+  const detailQuery = $derived(getLocationDetail(slug));
+  const detail = $derived(detailQuery.current);
+  const items = $derived(detail?.items ?? []);
+
+  // Commands invalidate the locations *summary*, not this parameterised query — the codegen has no
+  // stash name in scope inside a consume — so the page refreshes itself after every mutation.
+  async function refresh() {
+    await detailQuery.refresh();
+  }
+
+  function fmtDate(d: Date | string | undefined | null): string {
+    if (!d) return "None";
+    const date = typeof d === "string" ? new Date(d) : d;
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  }
+
+  function batchLabel(b: InventoryBatch): string {
+    const parts: string[] = [`${b.quantity} left`];
+    if (b.expirationDate) parts.push(`exp ${fmtDate(b.expirationDate)}`);
+    else parts.push("no expiry");
+    return parts.join(" · ");
+  }
+
+  // --- Restock into this stash ---
+  let restockOpen = $state(false);
+  let restockItem = $state<InventoryLocationItem | null>(null);
+  let restockAmount = $state<number>(1);
+  let restockExpiry = $state("");
+  let restockExpiryKey = $state(0);
+  let restockBusy = $state(false);
+
+  function openRestock(item: InventoryLocationItem) {
+    restockItem = item;
+    restockAmount = 1;
+    restockExpiry = "";
+    restockExpiryKey++;
+    restockOpen = true;
+  }
+
+  async function submitRestock() {
+    if (!restockItem?.id || restockAmount <= 0 || restockBusy) return;
+    restockBusy = true;
+    try {
+      await restock({
+        itemDefinitionId: restockItem.id,
+        amount: restockAmount,
+        newBatch: {
+          quantity: restockAmount,
+          // Restocking from a stash page adds to that stash — the whole point of being here.
+          location: detail?.isUnassigned
+            ? undefined
+            : (detail?.name ?? undefined),
+          expirationDate: restockExpiry || undefined,
+        },
+      });
+      await refresh();
+      restockOpen = false;
+    } finally {
+      restockBusy = false;
+    }
+  }
+
+  // --- Use / Log waste from this stash ---
+  let useOpen = $state(false);
+  let useItem = $state<InventoryLocationItem | null>(null);
+  let useBatchId = $state<string>("");
+  let useAmount = $state<number>(1);
+  let useIsWaste = $state(false);
+  let useReason = $state<number>(InventoryTransactionReason.None);
+  let useNote = $state("");
+  let useError = $state<string | null>(null);
+  let useBusy = $state(false);
+
+  function openUse(item: InventoryLocationItem, isWaste: boolean) {
+    useItem = item;
+    useIsWaste = isWaste;
+    // Safe to preselect here: every batch on this page is in the stash you're looking at, so the
+    // first-to-expire one is unambiguous in a way it never is on the global Overview.
+    useBatchId = item.batchesHere?.[0]?.id ?? "";
+    useAmount = 1;
+    useReason = isWaste
+      ? InventoryTransactionReason.Expired
+      : InventoryTransactionReason.None;
+    useNote = "";
+    useError = null;
+    useOpen = true;
+  }
+
+  async function submitUse() {
+    if (!useBatchId || useAmount <= 0 || useBusy) return;
+    useBusy = true;
+    useError = null;
+    try {
+      await consume({
+        batchId: useBatchId,
+        amount: useAmount,
+        type: useIsWaste
+          ? InventoryTransactionType.Adjustment
+          : InventoryTransactionType.ManualUse,
+        reason: useIsWaste ? useReason : InventoryTransactionReason.None,
+        note: useNote.trim() || undefined,
+      });
+      await refresh();
+      useOpen = false;
+    } catch (err) {
+      useError = (err as Error)?.message ?? "Could not update stock.";
+    } finally {
+      useBusy = false;
+    }
+  }
+</script>
+
+<div class="container mx-auto space-y-6 p-6">
+  <div class="flex items-start gap-3">
+    <Button
+      variant="ghost"
+      size="icon"
+      href="/inventory/locations"
+      aria-label="Back to stashes"
+    >
+      <ArrowLeft class="h-4 w-4" />
+    </Button>
+    <div class="flex items-center gap-2">
+      {#if detail?.isUnassigned}
+        <Package class="h-5 w-5 text-muted-foreground" />
+      {:else}
+        <MapPin class="h-5 w-5 text-muted-foreground" />
+      {/if}
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight">
+          {detail?.name ?? "Not in a stash"}
+        </h1>
+        <p class="text-muted-foreground">
+          {#if detail?.isUnassigned}
+            Stock you haven't filed anywhere. It counts towards your totals just
+            like everything else.
+          {:else}
+            {detail?.totalUnits ?? 0} unit{(detail?.totalUnits ?? 0) === 1
+              ? ""
+              : "s"} kept here.
+          {/if}
+        </p>
+      </div>
+    </div>
+  </div>
+
+  {#if items.length === 0}
+    <Card>
+      <CardContent class="p-10 text-center text-sm text-muted-foreground">
+        Nothing is kept here right now.
+      </CardContent>
+    </Card>
+  {:else}
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {#each items as item (item.id)}
+        <ItemCard
+          name={item.name ?? ""}
+          label={item.label}
+          inStock={item.inStockHere ?? 0}
+          inStockTotal={item.inStockTotal}
+          lowStockThreshold={item.lowStockThreshold}
+          isLow={item.isLow ?? false}
+          nextExpiry={item.nextExpiry}
+          batches={item.batchesHere ?? []}
+          format={fmtDate}
+          onRestock={() => openRestock(item)}
+          onUse={() => openUse(item, false)}
+          onLogWaste={() => openUse(item, true)}
+        />
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<!-- Restock dialog: the stash is fixed to this page, so there's no location field. -->
+<Dialog.Root bind:open={restockOpen}>
+  <Dialog.Content class="sm:max-w-[420px]">
+    <Dialog.Header>
+      <Dialog.Title>Restock {restockItem?.name}</Dialog.Title>
+      <Dialog.Description>
+        Adds a new batch to {detail?.isUnassigned
+          ? "your unfiled stock"
+          : detail?.name}.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-4 py-2">
+      <div class="space-y-1.5">
+        <Label for="restock-amount">Quantity</Label>
+        <Input
+          id="restock-amount"
+          type="number"
+          min="1"
+          bind:value={restockAmount}
+        />
+      </div>
+      <div class="space-y-1.5">
+        <Label for="restock-exp">Expiry (optional)</Label>
+        {#key restockExpiryKey}
+          <ExpiryInput
+            id="restock-exp"
+            bind:value={restockExpiry}
+            format={fmtDate}
+          />
+        {/key}
+      </div>
+    </div>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (restockOpen = false)}>
+        Cancel
+      </Button>
+      <Button
+        onclick={submitRestock}
+        disabled={restockAmount <= 0 || restockBusy}
+      >
+        Restock
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<!-- Use / Log waste dialog -->
+<Dialog.Root bind:open={useOpen}>
+  <Dialog.Content class="sm:max-w-[440px]">
+    <Dialog.Header>
+      <Dialog.Title>
+        {useIsWaste ? "Log waste" : "Use"} — {useItem?.name}
+      </Dialog.Title>
+      <Dialog.Description>
+        {useIsWaste ? "Record discarded stock" : "Remove stock"} from {detail?.isUnassigned
+          ? "your unfiled stock"
+          : detail?.name}.
+      </Dialog.Description>
+    </Dialog.Header>
+    <div class="space-y-4 py-2">
+      <div class="space-y-1.5">
+        <Label for="use-batch">Batch</Label>
+        <Select.Root type="single" bind:value={useBatchId}>
+          <Select.Trigger id="use-batch">
+            {(useItem?.batchesHere ?? []).find((b) => b.id === useBatchId)
+              ? batchLabel(
+                  (useItem?.batchesHere ?? []).find((b) => b.id === useBatchId)!
+                )
+              : "Select a batch"}
+          </Select.Trigger>
+          <Select.Content>
+            {#each useItem?.batchesHere ?? [] as batch (batch.id)}
+              <Select.Item value={batch.id ?? ""} label={batchLabel(batch)} />
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+      <div class="space-y-1.5">
+        <Label for="use-amount">Quantity</Label>
+        <Input id="use-amount" type="number" min="1" bind:value={useAmount} />
+      </div>
+      {#if useIsWaste}
+        <div class="space-y-1.5">
+          <Label for="use-reason">Reason</Label>
+          <Select.Root
+            type="single"
+            value={String(useReason)}
+            onValueChange={(v) => (useReason = Number(v))}
+          >
+            <Select.Trigger id="use-reason">
+              {["None", "Expired", "Damaged", "Lost", "Correction"][useReason]}
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item
+                value={String(InventoryTransactionReason.Expired)}
+                label="Expired"
+              />
+              <Select.Item
+                value={String(InventoryTransactionReason.Damaged)}
+                label="Damaged"
+              />
+              <Select.Item
+                value={String(InventoryTransactionReason.Lost)}
+                label="Lost"
+              />
+              <Select.Item
+                value={String(InventoryTransactionReason.Correction)}
+                label="Correction"
+              />
+            </Select.Content>
+          </Select.Root>
+        </div>
+      {/if}
+      <div class="space-y-1.5">
+        <Label for="use-note">Note (optional)</Label>
+        <Input id="use-note" bind:value={useNote} />
+      </div>
+      {#if useError}
+        <p class="text-sm text-destructive">{useError}</p>
+      {/if}
+    </div>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (useOpen = false)}>
+        Cancel
+      </Button>
+      <Button
+        onclick={submitUse}
+        disabled={!useBatchId || useAmount <= 0 || useBusy}
+      >
+        {useIsWaste ? "Log waste" : "Use"}
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
