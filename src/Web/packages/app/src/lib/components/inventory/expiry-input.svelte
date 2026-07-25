@@ -43,6 +43,9 @@
   {:else if invalid}
     Not a date — use YYMMDD, or YYMM for a month.
   {:else}
-    As printed on the box, e.g. 260930. YYMM works too.
+    <!-- One line: the hint sits in a half-width dialog column, and mentioning the YYMM form here
+         wrapped it to two, shunting the field below it out of alignment. YYMM still parses, and
+         the error text names it if someone needs telling. -->
+    As printed on the box, e.g. 260930.
   {/if}
 </p>

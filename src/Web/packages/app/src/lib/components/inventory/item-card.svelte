@@ -150,10 +150,10 @@
         {batches.length} batch{batches.length === 1 ? "" : "es"}
       </button>
       {#if expanded}
-        <!-- Lot sits under the stash rather than beside the count: it's the thing you check a
-             recall notice or a carton against, so it needs to be readable, but it isn't what you
-             scan the list for. Serial number is deliberately absent — it identifies a single unit
-             while a batch is a quantity of them, so it can't be shown per batch without lying. -->
+        <!-- Lot and serial sit under the stash rather than beside the count: they're what you check
+             a recall notice or a carton against, so they need to be readable, but they aren't what
+             you scan the list for. Serial only ever appears on a batch of one — the dialogs won't
+             record one otherwise, since it names a single unit and a batch is a quantity of them. -->
         <ul class="space-y-1.5 rounded-md bg-muted/40 p-2 text-xs">
           {#each batches as batch (batch.id)}
             <li class="flex items-start justify-between gap-2">
@@ -162,6 +162,11 @@
                 {#if batch.batchLotNumber}
                   <span class="ml-1.5 font-mono text-muted-foreground">
                     lot {batch.batchLotNumber}
+                  </span>
+                {/if}
+                {#if batch.serialNumber}
+                  <span class="ml-1.5 font-mono text-muted-foreground">
+                    sn {batch.serialNumber}
                   </span>
                 {/if}
               </div>

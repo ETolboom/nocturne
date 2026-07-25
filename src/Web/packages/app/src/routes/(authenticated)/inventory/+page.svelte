@@ -218,6 +218,7 @@
   let addQuantity = $state<number>(1);
   let addLocation = $state("");
   let addLot = $state("");
+  let addSerial = $state("");
   let addExpiry = $state("");
   // Remounts the expiry field between openings so it doesn't keep the previous item's text.
   let addExpiryKey = $state(0);
@@ -233,6 +234,7 @@
     addQuantity = 1;
     addLocation = "";
     addLot = "";
+    addSerial = "";
     addExpiry = "";
     addExpiryKey++;
   }
@@ -253,6 +255,10 @@
           quantity: addQuantity,
           location: addLocation.trim() || undefined,
           batchLotNumber: addLot.trim() || undefined,
+          // Guarded on quantity as well as the field's visibility: typing a serial and then raising
+          // the count shouldn't silently attach it to a batch it no longer describes.
+          serialNumber:
+            addQuantity === 1 ? addSerial.trim() || undefined : undefined,
           expirationDate: addExpiry || undefined,
         },
       });
@@ -271,6 +277,7 @@
   let restockAmount = $state<number>(1);
   let restockLocation = $state("");
   let restockLot = $state("");
+  let restockSerial = $state("");
   let restockExpiry = $state("");
   let restockExpiryKey = $state(0);
   let restockBusy = $state(false);
@@ -280,6 +287,7 @@
     restockAmount = 1;
     restockLocation = "";
     restockLot = "";
+    restockSerial = "";
     restockExpiry = "";
     restockExpiryKey++;
     restockOpen = true;
@@ -296,6 +304,8 @@
           quantity: restockAmount,
           location: restockLocation.trim() || undefined,
           batchLotNumber: restockLot.trim() || undefined,
+          serialNumber:
+            restockAmount === 1 ? restockSerial.trim() || undefined : undefined,
           expirationDate: restockExpiry || undefined,
         },
       });
@@ -656,9 +666,24 @@
           {/key}
         </div>
       </div>
-      <div class="space-y-1.5">
-        <Label for="add-lot">Lot number (optional)</Label>
-        <Input id="add-lot" bind:value={addLot} placeholder="e.g. A23F4B" />
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <Label for="add-lot">Lot number (optional)</Label>
+          <Input id="add-lot" bind:value={addLot} placeholder="e.g. A23F4B" />
+        </div>
+        <!-- Serial identifies one physical unit, so it can only be recorded when the batch is one
+             unit. Adding five sensors would give five serials and nowhere to put them; the field
+             disappears rather than quietly attaching one of them to the whole batch. -->
+        {#if addQuantity === 1}
+          <div class="space-y-1.5">
+            <Label for="add-serial">Serial number (optional)</Label>
+            <Input
+              id="add-serial"
+              bind:value={addSerial}
+              placeholder="e.g. SN-99182"
+            />
+          </div>
+        {/if}
       </div>
     </div>
     <Dialog.Footer>
@@ -707,13 +732,25 @@
           {/key}
         </div>
       </div>
-      <div class="space-y-1.5">
-        <Label for="restock-lot">Lot number (optional)</Label>
-        <Input
-          id="restock-lot"
-          bind:value={restockLot}
-          placeholder="e.g. A23F4B"
-        />
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <Label for="restock-lot">Lot number (optional)</Label>
+          <Input
+            id="restock-lot"
+            bind:value={restockLot}
+            placeholder="e.g. A23F4B"
+          />
+        </div>
+        {#if restockAmount === 1}
+          <div class="space-y-1.5">
+            <Label for="restock-serial">Serial number (optional)</Label>
+            <Input
+              id="restock-serial"
+              bind:value={restockSerial}
+              placeholder="e.g. SN-99182"
+            />
+          </div>
+        {/if}
       </div>
     </div>
     <Dialog.Footer>

@@ -91,6 +91,7 @@
   let restockItem = $state<InventoryLocationItem | null>(null);
   let restockAmount = $state<number>(1);
   let restockLot = $state("");
+  let restockSerial = $state("");
   let restockExpiry = $state("");
   let restockExpiryKey = $state(0);
   let restockBusy = $state(false);
@@ -99,6 +100,7 @@
     restockItem = item;
     restockAmount = 1;
     restockLot = "";
+    restockSerial = "";
     restockExpiry = "";
     restockExpiryKey++;
     restockOpen = true;
@@ -118,6 +120,8 @@
             ? undefined
             : (detail?.name ?? undefined),
           batchLotNumber: restockLot.trim() || undefined,
+          serialNumber:
+            restockAmount === 1 ? restockSerial.trim() || undefined : undefined,
           expirationDate: restockExpiry || undefined,
         },
       });
@@ -317,6 +321,17 @@
           {/key}
         </div>
       </div>
+      <!-- Only for a batch of one: a serial names a single unit, so there's nowhere to put five. -->
+      {#if restockAmount === 1}
+        <div class="space-y-1.5">
+          <Label for="restock-serial">Serial number (optional)</Label>
+          <Input
+            id="restock-serial"
+            bind:value={restockSerial}
+            placeholder="e.g. SN-99182"
+          />
+        </div>
+      {/if}
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (restockOpen = false)}>
