@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as Table from "$lib/components/ui/table";
+  import * as Tooltip from "$lib/components/ui/tooltip";
   import { Button } from "$lib/components/ui/button";
   import { RefreshCw, Trash2, TriangleAlert, Undo2 } from "lucide-svelte";
   import { cn } from "$lib/utils";
@@ -16,8 +17,11 @@
      */
     showLocations?: boolean;
     onRestock: (row: ItemRow) => void;
+    /**
+     * Opens the take-out dialog, which asks whether the stock was used or
+     * wasted.
+     */
     onUse: (row: ItemRow) => void;
-    onLogWaste: (row: ItemRow) => void;
     onDelete?: (row: ItemRow) => void;
   }
 
@@ -27,9 +31,15 @@
     showLocations = true,
     onRestock,
     onUse,
-    onLogWaste,
     onDelete,
   }: Props = $props();
+
+  // Spells out what "low" means for this row, since the triangle alone doesn't say by how much.
+  function lowExplanation(row: ItemRow): string {
+    return row.lowStockThreshold != null
+      ? `Low stock: ${row.inStock} left, at or below the ${row.lowStockThreshold} you want to keep.`
+      : `Low stock: ${row.inStock} left.`;
+  }
 
   // The stashes a row's stock sits in, deduped case-insensitively the way the server groups them.
   // Reading "Home closet, Travel bag" in a cell is the table's answer to the card's expandable
@@ -72,7 +82,18 @@
           <Table.Cell class="pl-4">
             <div class="flex items-center gap-1.5">
               {#if row.isLow}
-                <TriangleAlert class="h-4 w-4 shrink-0 text-status-warning" />
+                <Tooltip.Provider>
+                  <Tooltip.Root>
+                    <Tooltip.Trigger
+                      class="shrink-0"
+                      aria-label={lowExplanation(row)}
+                      type="button"
+                    >
+                      <TriangleAlert class="h-4 w-4 text-status-warning" />
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>{lowExplanation(row)}</Tooltip.Content>
+                  </Tooltip.Root>
+                </Tooltip.Provider>
               {/if}
               <div class="min-w-0">
                 <p class="truncate font-medium">{row.name}</p>
@@ -132,23 +153,10 @@
                 class="h-8 w-8"
                 disabled={row.batches.length === 0}
                 onclick={() => onUse(row)}
-                aria-label={`Use ${row.name}`}
-                title="Use"
+                aria-label={`Take out ${row.name}`}
+                title="Take out"
               >
                 <Undo2 class="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="h-8 w-8 text-muted-foreground"
-                disabled={row.batches.length === 0}
-                onclick={() => onLogWaste(row)}
-                aria-label={`Log waste for ${row.name}`}
-                title="Log waste"
-              >
-                <!-- Not a bin: discarding stock is a different act from deleting the item, and the
-                     two sit next to each other in this row. -->
-                <TriangleAlert class="h-3.5 w-3.5" />
               </Button>
               {#if onDelete}
                 <Button

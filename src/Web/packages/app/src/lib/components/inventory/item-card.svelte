@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Card, CardContent } from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
+  import * as Tooltip from "$lib/components/ui/tooltip";
   import {
     ChevronDown,
     ChevronRight,
@@ -33,8 +34,12 @@
     /** Locale-formatted date, passed in so the card holds no formatting rules. */
     format: (d: Date | string | null | undefined) => string;
     onRestock: () => void;
+    /**
+     * Opens the consume dialog. Using stock and writing it off are the same act
+     * to the API — one `consume` call differing by reason — so they're one
+     * button here and the outcome is chosen inside.
+     */
     onUse: () => void;
-    onLogWaste: () => void;
     onDelete?: () => void;
   }
 
@@ -51,7 +56,6 @@
     format,
     onRestock,
     onUse,
-    onLogWaste,
     onDelete,
   }: Props = $props();
 
@@ -61,13 +65,18 @@
   // Only worth showing the denominator when it says something `inStock` doesn't.
   const showTotal = $derived(inStockTotal !== null && inStockTotal !== inStock);
 
-  // The count is the thing you came to the card for, so it reads as the number and everything
-  // qualifying it — where, and what it's measured against — sits under it in small type.
-  const countCaption = $derived.by(() => {
-    if (showTotal) return `here of ${inStockTotal}`;
-    if (lowStockThreshold != null) return `of ${lowStockThreshold} wanted`;
-    return "in stock";
-  });
+  // The count is the thing you came to the card for, so it reads as the number with only the
+  // scope under it. The threshold it's measured against moves to the warning tooltip: it matters
+  // when you're short and is noise the rest of the time.
+  const countCaption = $derived(
+    showTotal ? `here of ${inStockTotal}` : "in stock"
+  );
+
+  const lowExplanation = $derived(
+    lowStockThreshold != null
+      ? `Low stock: ${inStock} left, at or below the ${lowStockThreshold} you want to keep.`
+      : `Low stock: ${inStock} left.`
+  );
 </script>
 
 <Card>
@@ -77,8 +86,20 @@
         <div class="flex items-center gap-1.5">
           {#if isLow}
             <!-- Warning, not destructive: low stock is something to act on, not something broken.
-                 --status-warning is defined by every theme, so this tracks whichever is active. -->
-            <TriangleAlert class="h-4 w-4 shrink-0 text-status-warning" />
+                 --status-warning is defined by every theme, so this tracks whichever is active.
+                 The tooltip carries the threshold, which the caption used to spend a line on. -->
+            <Tooltip.Provider>
+              <Tooltip.Root>
+                <Tooltip.Trigger
+                  class="shrink-0"
+                  aria-label={lowExplanation}
+                  type="button"
+                >
+                  <TriangleAlert class="h-4 w-4 text-status-warning" />
+                </Tooltip.Trigger>
+                <Tooltip.Content>{lowExplanation}</Tooltip.Content>
+              </Tooltip.Root>
+            </Tooltip.Provider>
           {/if}
           <p class="truncate font-semibold">{name}</p>
         </div>
@@ -149,18 +170,12 @@
         <RefreshCw class="h-3.5 w-3.5" />
         Restock
       </Button>
+      <!-- One button: using stock and writing it off are the same movement out of the batch, and
+           the dialog asks which it was. Two buttons made the user classify before they'd been
+           asked anything. -->
       <Button variant="outline" size="sm" disabled={!hasStock} onclick={onUse}>
         <Undo2 class="h-3.5 w-3.5" />
-        Use
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={!hasStock}
-        onclick={onLogWaste}
-      >
-        <TriangleAlert class="h-3.5 w-3.5" />
-        Log waste
+        Take out
       </Button>
       {#if onDelete}
         <!-- Pushed to the far end: deleting the item is a different order of action from spending

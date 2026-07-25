@@ -24,6 +24,7 @@
     LayoutGrid,
     Rows3,
     TriangleAlert,
+    Undo2,
   } from "lucide-svelte";
   import {
     getOverview,
@@ -304,20 +305,25 @@
     }
   }
 
-  // --- Use / Log waste dialog (explicit batch pick, per v1 decision) ---
+  // --- Take-out dialog (explicit batch pick, per v1 decision) ---
+  // Using stock and writing it off are one movement out of a batch — the API takes a single
+  // consume call and distinguishes them by reason — so this is one dialog that asks what happened
+  // rather than two buttons that made the user classify before being asked.
   let useOpen = $state(false);
   let useItem = $state<InventoryOverviewItem | null>(null);
   let useBatchId = $state<string>("");
   let useAmount = $state<number>(1);
   let useIsWaste = $state(false);
-  let useReason = $state<number>(InventoryTransactionReason.None);
+  let useReason = $state<number>(InventoryTransactionReason.Expired);
   let useNote = $state("");
   let useError = $state<string | null>(null);
   let useBusy = $state(false);
 
-  function openUse(item: InventoryOverviewItem, isWaste: boolean) {
+  function openUse(item: InventoryOverviewItem) {
     useItem = item;
-    useIsWaste = isWaste;
+    // Defaults to a plain use: that's the overwhelmingly common case, and waste is a deliberate
+    // reclassification rather than something to land on by accident.
+    useIsWaste = false;
     // Only preselect when every unit sits in one place. With stock split across stashes the
     // first-to-expire batch could be in a bag you aren't holding, and defaulting to it lets a use be
     // logged against the wrong one without the user ever seeing which. The server counts the stashes
@@ -325,9 +331,7 @@
     useBatchId =
       (item.locationCount ?? 0) === 1 ? (item.openBatches?.[0]?.id ?? "") : "";
     useAmount = 1;
-    useReason = isWaste
-      ? InventoryTransactionReason.Expired
-      : InventoryTransactionReason.None;
+    useReason = InventoryTransactionReason.Expired;
     useNote = "";
     useError = null;
     useOpen = true;
@@ -441,11 +445,7 @@
       }}
       onUse={(row) => {
         const item = itemById(row.id);
-        if (item) openUse(item, false);
-      }}
-      onLogWaste={(row) => {
-        const item = itemById(row.id);
-        if (item) openUse(item, true);
+        if (item) openUse(item);
       }}
       onDelete={(row) => {
         const item = itemById(row.id);
@@ -498,8 +498,7 @@
                   batches={item.openBatches ?? []}
                   format={fmtDate}
                   onRestock={() => openRestock(item)}
-                  onUse={() => openUse(item, false)}
-                  onLogWaste={() => openUse(item, true)}
+                  onUse={() => openUse(item)}
                   onDelete={() => handleDelete(item)}
                 />
               {/each}
@@ -735,15 +734,34 @@
 <Dialog.Root bind:open={useOpen}>
   <Dialog.Content class="sm:max-w-[440px]">
     <Dialog.Header>
-      <Dialog.Title>
-        {useIsWaste ? "Log waste" : "Use"}
-        {useItem?.name}
-      </Dialog.Title>
+      <Dialog.Title>Take out {useItem?.name}</Dialog.Title>
       <Dialog.Description>
-        {useIsWaste ? "Record discarded stock." : "Remove stock from a batch."}
+        Removes stock and records what happened to it.
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-2">
+      <!-- Both outcomes are the same movement out of the batch; only the ledger entry differs. -->
+      <div class="space-y-1.5">
+        <Label>What happened</Label>
+        <ToggleGroup.Root
+          type="single"
+          variant="outline"
+          value={useIsWaste ? "waste" : "used"}
+          onValueChange={(v: string) => {
+            if (v) useIsWaste = v === "waste";
+          }}
+          class="w-full"
+        >
+          <ToggleGroup.Item value="used" class="flex-1 gap-1.5">
+            <Undo2 class="h-3.5 w-3.5" />
+            Used it
+          </ToggleGroup.Item>
+          <ToggleGroup.Item value="waste" class="flex-1 gap-1.5">
+            <TriangleAlert class="h-3.5 w-3.5" />
+            Wasted it
+          </ToggleGroup.Item>
+        </ToggleGroup.Root>
+      </div>
       <!-- One batch is no choice at all, so the field only appears when there's something to pick
            between. That is also exactly when the pick matters: more than one batch means stock may
            be split across stashes, and openUse leaves it unselected so it has to be chosen. -->
@@ -820,7 +838,7 @@
         onclick={submitUse}
         disabled={!useBatchId || useAmount <= 0 || useBusy}
       >
-        {useIsWaste ? "Log waste" : "Use"}
+        Take out
       </Button>
     </Dialog.Footer>
   </Dialog.Content>

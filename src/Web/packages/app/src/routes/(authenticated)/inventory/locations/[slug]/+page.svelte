@@ -12,7 +12,15 @@
   import type { ItemRow } from "$lib/components/inventory/item-row";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
   import { PersistedState } from "runed";
-  import { ArrowLeft, LayoutGrid, MapPin, Package, Rows3 } from "lucide-svelte";
+  import {
+    ArrowLeft,
+    LayoutGrid,
+    MapPin,
+    Package,
+    Rows3,
+    TriangleAlert,
+    Undo2,
+  } from "lucide-svelte";
   import {
     getLocationDetail,
     restock,
@@ -131,16 +139,15 @@
   let useError = $state<string | null>(null);
   let useBusy = $state(false);
 
-  function openUse(item: InventoryLocationItem, isWaste: boolean) {
+  function openUse(item: InventoryLocationItem) {
     useItem = item;
-    useIsWaste = isWaste;
+    // Defaults to a plain use; waste is a deliberate reclassification inside the dialog.
+    useIsWaste = false;
     // Safe to preselect here: every batch on this page is in the stash you're looking at, so the
     // first-to-expire one is unambiguous in a way it never is on the global Overview.
     useBatchId = item.batchesHere?.[0]?.id ?? "";
     useAmount = 1;
-    useReason = isWaste
-      ? InventoryTransactionReason.Expired
-      : InventoryTransactionReason.None;
+    useReason = InventoryTransactionReason.Expired;
     useNote = "";
     useError = null;
     useOpen = true;
@@ -245,11 +252,7 @@
       }}
       onUse={(row) => {
         const item = itemById(row.id);
-        if (item) openUse(item, false);
-      }}
-      onLogWaste={(row) => {
-        const item = itemById(row.id);
-        if (item) openUse(item, true);
+        if (item) openUse(item);
       }}
     />
   {:else}
@@ -266,8 +269,7 @@
           batches={item.batchesHere ?? []}
           format={fmtDate}
           onRestock={() => openRestock(item)}
-          onUse={() => openUse(item, false)}
-          onLogWaste={() => openUse(item, true)}
+          onUse={() => openUse(item)}
         />
       {/each}
     </div>
@@ -334,17 +336,36 @@
 <Dialog.Root bind:open={useOpen}>
   <Dialog.Content class="sm:max-w-[440px]">
     <Dialog.Header>
-      <Dialog.Title>
-        {useIsWaste ? "Log waste" : "Use"}
-        {useItem?.name}
-      </Dialog.Title>
+      <Dialog.Title>Take out {useItem?.name}</Dialog.Title>
       <Dialog.Description>
-        {useIsWaste ? "Record discarded stock" : "Remove stock"} from {detail?.isUnassigned
+        Removes stock from {detail?.isUnassigned
           ? "your main supply"
-          : detail?.name}.
+          : detail?.name} and records what happened to it.
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-2">
+      <!-- Both outcomes are the same movement out of the batch; only the ledger entry differs. -->
+      <div class="space-y-1.5">
+        <Label>What happened</Label>
+        <ToggleGroup.Root
+          type="single"
+          variant="outline"
+          value={useIsWaste ? "waste" : "used"}
+          onValueChange={(v: string) => {
+            if (v) useIsWaste = v === "waste";
+          }}
+          class="w-full"
+        >
+          <ToggleGroup.Item value="used" class="flex-1 gap-1.5">
+            <Undo2 class="h-3.5 w-3.5" />
+            Used it
+          </ToggleGroup.Item>
+          <ToggleGroup.Item value="waste" class="flex-1 gap-1.5">
+            <TriangleAlert class="h-3.5 w-3.5" />
+            Wasted it
+          </ToggleGroup.Item>
+        </ToggleGroup.Root>
+      </div>
       <!-- One batch is no choice at all — the field would only ever restate what's already on the
            card, so it appears once there's actually something to pick between. -->
       {#if (useItem?.batchesHere?.length ?? 0) > 1}
@@ -420,7 +441,7 @@
         onclick={submitUse}
         disabled={!useBatchId || useAmount <= 0 || useBusy}
       >
-        {useIsWaste ? "Log waste" : "Use"}
+        Take out
       </Button>
     </Dialog.Footer>
   </Dialog.Content>
