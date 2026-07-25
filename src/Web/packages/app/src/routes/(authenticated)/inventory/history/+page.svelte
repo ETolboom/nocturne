@@ -88,7 +88,7 @@
                   </span>
                 </Table.Cell>
                 <Table.Cell class="text-muted-foreground">{row.batchLotNumber || "—"}</Table.Cell>
-                <Table.Cell class="text-muted-foreground">{row.location || "Normal"}</Table.Cell>
+                <Table.Cell class="text-muted-foreground">{row.location || "Not in a stash"}</Table.Cell>
               </Table.Row>
             {:else}
               <Table.Row>
