@@ -7,9 +7,12 @@
   import * as Select from "$lib/components/ui/select";
   import * as Command from "$lib/components/ui/command";
   import * as Collapsible from "$lib/components/ui/collapsible";
+  import * as ToggleGroup from "$lib/components/ui/toggle-group";
   import LocationCombobox from "$lib/components/inventory/location-combobox.svelte";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
   import ItemCard from "$lib/components/inventory/item-card.svelte";
+  import ItemTable from "$lib/components/inventory/item-table.svelte";
+  import type { ItemRow } from "$lib/components/inventory/item-row";
   import { PersistedState } from "runed";
   import {
     MapPin,
@@ -18,6 +21,8 @@
     ChevronDown,
     ChevronRight,
     PencilLine,
+    LayoutGrid,
+    Rows3,
   } from "lucide-svelte";
   import {
     getOverview,
@@ -105,6 +110,37 @@
 
   // Sections are collapsed by default; expansion is per-category and client-only.
   let openCategories = $state<Record<number, boolean>>({});
+
+  // Grid stays the default — it's what the page has always been, and the cards carry more per item.
+  // The table is for scanning a stocked-up inventory in one pass. Persisted like the other view
+  // preferences so the choice sticks.
+  const viewMode = new PersistedState<"grid" | "table">(
+    "inventory:view-mode",
+    "grid"
+  );
+
+  // Flat and category-ordered: a table sorts by column, so collapsing it by category would just be
+  // the grid with worse density. The category still rides along as a per-row label.
+  const tableRows = $derived<ItemRow[]>(
+    allGroups.flatMap((group) =>
+      group.items.map((item) => ({
+        id: item.id ?? "",
+        name: item.name ?? "",
+        label: item.label,
+        category: group.label,
+        inStock: item.inStock ?? 0,
+        lowStockThreshold: item.lowStockThreshold,
+        isLow: item.isLow ?? false,
+        nextExpiry: item.nextExpiry,
+        batches: item.openBatches ?? [],
+      }))
+    )
+  );
+
+  // The table's callbacks hand back a row; the dialogs want the item it came from.
+  function itemById(id: string): InventoryOverviewItem | undefined {
+    return items.find((i) => i.id === id);
+  }
 
   function fmtDate(d: Date | string | undefined | null): string {
     if (!d) return "None";
@@ -341,6 +377,32 @@
       </p>
     </div>
     <div class="flex items-center gap-2">
+      {#if items.length > 0}
+        <ToggleGroup.Root
+          type="single"
+          variant="outline"
+          size="sm"
+          value={viewMode.current}
+          onValueChange={(v: string) => {
+            if (v === "grid" || v === "table") viewMode.current = v;
+          }}
+        >
+          <ToggleGroup.Item
+            value="grid"
+            aria-label="Grid view"
+            title="Grid view"
+          >
+            <LayoutGrid class="h-4 w-4" />
+          </ToggleGroup.Item>
+          <ToggleGroup.Item
+            value="table"
+            aria-label="Table view"
+            title="Table view"
+          >
+            <Rows3 class="h-4 w-4" />
+          </ToggleGroup.Item>
+        </ToggleGroup.Root>
+      {/if}
       {#if locations.length > 0}
         <!-- Locations are a place to go, not a lens on this page: narrowing here hid whatever was
              kept elsewhere from the one screen meant to show everything. -->
@@ -362,82 +424,105 @@
     </p>
   {/if}
 
-  <div class="space-y-2">
-    {#each grouped as group (group.category)}
-      <Collapsible.Root
-        open={openCategories[group.category] ?? false}
-        onOpenChange={(open: boolean) =>
-          (openCategories[group.category] = open)}
-      >
-        <h2>
-          <Collapsible.Trigger
-            class="flex w-full items-center gap-2 rounded-md px-1 py-2 text-left transition-colors hover:bg-muted/40"
-          >
-            {#if openCategories[group.category]}
-              <ChevronDown class="h-4 w-4 text-muted-foreground" />
-            {:else}
-              <ChevronRight class="h-4 w-4 text-muted-foreground" />
-            {/if}
-            <span class="text-lg font-semibold">{group.label}</span>
-            <Badge variant="secondary">{group.items.length}</Badge>
-            {#if group.lowCount > 0}
-              <Badge variant="destructive">{group.lowCount} low</Badge>
-            {/if}
-          </Collapsible.Trigger>
-        </h2>
-        <Collapsible.Content>
-          <div class="grid gap-4 pt-3 pb-2 sm:grid-cols-2 xl:grid-cols-3">
-            {#each group.items as item (item.id)}
-              <ItemCard
-                name={item.name ?? ""}
-                label={item.label}
-                inStock={item.inStock ?? 0}
-                inStockTotal={null}
-                lowStockThreshold={item.lowStockThreshold}
-                isLow={item.isLow ?? false}
-                nextExpiry={item.nextExpiry}
-                projectedRunOut={item.projectedRunOut}
-                batches={item.openBatches ?? []}
-                format={fmtDate}
-                onRestock={() => openRestock(item)}
-                onUse={() => openUse(item, false)}
-                onLogWaste={() => openUse(item, true)}
-                onDelete={() => handleDelete(item)}
-              />
-            {/each}
-
-            <!-- Add-to-category tile: always present, scopes the picker to this category. -->
-            <button
-              type="button"
-              class="flex min-h-[150px] items-center justify-center rounded-xl border border-dashed text-muted-foreground transition-colors hover:border-primary hover:bg-muted/40 hover:text-foreground"
-              onclick={() => openPicker(group.category)}
-              aria-label={`Add ${group.label} item`}
+  {#if viewMode.current === "table" && items.length > 0}
+    <ItemTable
+      rows={tableRows}
+      format={fmtDate}
+      onRestock={(row) => {
+        const item = itemById(row.id);
+        if (item) openRestock(item);
+      }}
+      onUse={(row) => {
+        const item = itemById(row.id);
+        if (item) openUse(item, false);
+      }}
+      onLogWaste={(row) => {
+        const item = itemById(row.id);
+        if (item) openUse(item, true);
+      }}
+      onDelete={(row) => {
+        const item = itemById(row.id);
+        if (item) handleDelete(item);
+      }}
+    />
+  {:else}
+    <div class="space-y-2">
+      {#each grouped as group (group.category)}
+        <Collapsible.Root
+          open={openCategories[group.category] ?? false}
+          onOpenChange={(open: boolean) =>
+            (openCategories[group.category] = open)}
+        >
+          <h2>
+            <Collapsible.Trigger
+              class="flex w-full items-center gap-2 rounded-md px-1 py-2 text-left transition-colors hover:bg-muted/40"
             >
-              <span class="flex flex-col items-center gap-1 text-sm">
-                <Plus class="h-6 w-6" />
-                Add {group.label}
-              </span>
-            </button>
-          </div>
-        </Collapsible.Content>
-      </Collapsible.Root>
-    {/each}
+              {#if openCategories[group.category]}
+                <ChevronDown class="h-4 w-4 text-muted-foreground" />
+              {:else}
+                <ChevronRight class="h-4 w-4 text-muted-foreground" />
+              {/if}
+              <span class="text-lg font-semibold">{group.label}</span>
+              <Badge variant="secondary">{group.items.length}</Badge>
+              {#if group.lowCount > 0}
+                <Badge variant="destructive">{group.lowCount} low</Badge>
+              {/if}
+            </Collapsible.Trigger>
+          </h2>
+          <Collapsible.Content>
+            <div class="grid gap-4 pt-3 pb-2 sm:grid-cols-2 xl:grid-cols-3">
+              {#each group.items as item (item.id)}
+                <ItemCard
+                  name={item.name ?? ""}
+                  label={item.label}
+                  inStock={item.inStock ?? 0}
+                  inStockTotal={null}
+                  lowStockThreshold={item.lowStockThreshold}
+                  isLow={item.isLow ?? false}
+                  nextExpiry={item.nextExpiry}
+                  projectedRunOut={item.projectedRunOut}
+                  batches={item.openBatches ?? []}
+                  format={fmtDate}
+                  onRestock={() => openRestock(item)}
+                  onUse={() => openUse(item, false)}
+                  onLogWaste={() => openUse(item, true)}
+                  onDelete={() => handleDelete(item)}
+                />
+              {/each}
 
-    {#if items.length > 0 && emptyCount > 0}
-      <button
-        type="button"
-        class="px-1 py-2 text-sm text-muted-foreground hover:text-foreground"
-        onclick={() =>
-          (showEmptyCategories.current = !showEmptyCategories.current)}
-      >
-        {#if hideEmpty}
-          Show {emptyCount} empty categor{emptyCount === 1 ? "y" : "ies"}
-        {:else}
-          Hide empty categories
-        {/if}
-      </button>
-    {/if}
-  </div>
+              <!-- Add-to-category tile: always present, scopes the picker to this category. -->
+              <button
+                type="button"
+                class="flex min-h-[150px] items-center justify-center rounded-xl border border-dashed text-muted-foreground transition-colors hover:border-primary hover:bg-muted/40 hover:text-foreground"
+                onclick={() => openPicker(group.category)}
+                aria-label={`Add ${group.label} item`}
+              >
+                <span class="flex flex-col items-center gap-1 text-sm">
+                  <Plus class="h-6 w-6" />
+                  Add {group.label}
+                </span>
+              </button>
+            </div>
+          </Collapsible.Content>
+        </Collapsible.Root>
+      {/each}
+
+      {#if items.length > 0 && emptyCount > 0}
+        <button
+          type="button"
+          class="px-1 py-2 text-sm text-muted-foreground hover:text-foreground"
+          onclick={() =>
+            (showEmptyCategories.current = !showEmptyCategories.current)}
+        >
+          {#if hideEmpty}
+            Show {emptyCount} empty categor{emptyCount === 1 ? "y" : "ies"}
+          {:else}
+            Hide empty categories
+          {/if}
+        </button>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <!-- Add item picker: choose a suggested catalog item or "New" -->

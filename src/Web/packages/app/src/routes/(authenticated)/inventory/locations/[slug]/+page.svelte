@@ -6,9 +6,13 @@
   import { Label } from "$lib/components/ui/label";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
+  import * as ToggleGroup from "$lib/components/ui/toggle-group";
   import ItemCard from "$lib/components/inventory/item-card.svelte";
+  import ItemTable from "$lib/components/inventory/item-table.svelte";
+  import type { ItemRow } from "$lib/components/inventory/item-row";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
-  import { ArrowLeft, MapPin, Package } from "lucide-svelte";
+  import { PersistedState } from "runed";
+  import { ArrowLeft, LayoutGrid, MapPin, Package, Rows3 } from "lucide-svelte";
   import {
     getLocationDetail,
     restock,
@@ -40,6 +44,30 @@
       month: "short",
       day: "numeric",
     });
+  }
+
+  // Shared with the Overview, so switching view on one page carries to the other.
+  const viewMode = new PersistedState<"grid" | "table">(
+    "inventory:view-mode",
+    "grid"
+  );
+
+  const tableRows = $derived<ItemRow[]>(
+    items.map((item) => ({
+      id: item.id ?? "",
+      name: item.name ?? "",
+      label: item.label,
+      inStock: item.inStockHere ?? 0,
+      inStockTotal: item.inStockTotal,
+      lowStockThreshold: item.lowStockThreshold,
+      isLow: item.isLow ?? false,
+      nextExpiry: item.nextExpiry,
+      batches: item.batchesHere ?? [],
+    }))
+  );
+
+  function itemById(id: string): InventoryLocationItem | undefined {
+    return items.find((i) => i.id === id);
   }
 
   function batchLabel(b: InventoryBatch): string {
@@ -152,7 +180,7 @@
     >
       <ArrowLeft class="h-4 w-4" />
     </Button>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-1 items-center gap-2">
       {#if detail?.isUnassigned}
         <Package class="h-5 w-5 text-muted-foreground" />
       {:else}
@@ -175,6 +203,28 @@
         </p>
       </div>
     </div>
+    {#if items.length > 0}
+      <ToggleGroup.Root
+        type="single"
+        variant="outline"
+        size="sm"
+        value={viewMode.current}
+        onValueChange={(v: string) => {
+          if (v === "grid" || v === "table") viewMode.current = v;
+        }}
+      >
+        <ToggleGroup.Item value="grid" aria-label="Grid view" title="Grid view">
+          <LayoutGrid class="h-4 w-4" />
+        </ToggleGroup.Item>
+        <ToggleGroup.Item
+          value="table"
+          aria-label="Table view"
+          title="Table view"
+        >
+          <Rows3 class="h-4 w-4" />
+        </ToggleGroup.Item>
+      </ToggleGroup.Root>
+    {/if}
   </div>
 
   {#if items.length === 0}
@@ -183,6 +233,25 @@
         Nothing is kept here right now.
       </CardContent>
     </Card>
+  {:else if viewMode.current === "table"}
+    <!-- No Stash column: this page is one stash, so it would repeat the heading on every row. -->
+    <ItemTable
+      rows={tableRows}
+      format={fmtDate}
+      showLocations={false}
+      onRestock={(row) => {
+        const item = itemById(row.id);
+        if (item) openRestock(item);
+      }}
+      onUse={(row) => {
+        const item = itemById(row.id);
+        if (item) openUse(item, false);
+      }}
+      onLogWaste={(row) => {
+        const item = itemById(row.id);
+        if (item) openUse(item, true);
+      }}
+    />
   {:else}
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {#each items as item (item.id)}

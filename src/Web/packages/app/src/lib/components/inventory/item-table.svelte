@@ -1,0 +1,160 @@
+<script lang="ts">
+  import * as Table from "$lib/components/ui/table";
+  import { Badge } from "$lib/components/ui/badge";
+  import { Button } from "$lib/components/ui/button";
+  import { RefreshCw, Trash2, TriangleAlert, Undo2 } from "lucide-svelte";
+  import type { InventoryBatch } from "$lib/api/generated/nocturne-api-client";
+  import type { ItemRow } from "./item-row";
+
+  interface Props {
+    rows: ItemRow[];
+    /** Locale-formatted date, passed in so the table holds no formatting rules. */
+    format: (d: Date | string | null | undefined) => string;
+    /**
+     * Shows the Stash column. Off on a location page, where it's the whole
+     * page.
+     */
+    showLocations?: boolean;
+    onRestock: (row: ItemRow) => void;
+    onUse: (row: ItemRow) => void;
+    onLogWaste: (row: ItemRow) => void;
+    onDelete?: (row: ItemRow) => void;
+  }
+
+  let {
+    rows,
+    format,
+    showLocations = true,
+    onRestock,
+    onUse,
+    onLogWaste,
+    onDelete,
+  }: Props = $props();
+
+  // The stashes a row's stock sits in, deduped case-insensitively the way the server groups them.
+  // Reading "Home closet, Travel bag" in a cell is the table's answer to the card's expandable
+  // batch list — the same fact, without needing a disclosure per row.
+  function stashes(batches: InventoryBatch[]): string {
+    const seen = new Map<string, string>();
+    for (const b of batches) {
+      const name = b.location?.trim() || "Main supply";
+      const key = name.toLowerCase();
+      if (!seen.has(key)) seen.set(key, name);
+    }
+    return [...seen.values()].join(", ") || "—";
+  }
+</script>
+
+<div class="overflow-x-auto rounded-md border">
+  <Table.Root>
+    <Table.Header>
+      <Table.Row>
+        <Table.Head>Item</Table.Head>
+        <Table.Head class="text-right">In stock</Table.Head>
+        <Table.Head class="text-right">Threshold</Table.Head>
+        <Table.Head>Next expiry</Table.Head>
+        {#if showLocations}
+          <Table.Head>Stash</Table.Head>
+        {/if}
+        <Table.Head class="text-right">Batches</Table.Head>
+        <Table.Head class="w-px"></Table.Head>
+      </Table.Row>
+    </Table.Header>
+    <Table.Body>
+      {#each rows as row (row.id)}
+        <Table.Row>
+          <Table.Cell>
+            <div class="flex items-center gap-2">
+              <div class="min-w-0">
+                <p class="truncate font-medium">{row.name}</p>
+                {#if row.label}
+                  <p class="truncate text-xs text-muted-foreground">
+                    {row.label}
+                  </p>
+                {/if}
+              </div>
+              {#if row.isLow}
+                <Badge variant="destructive">Low</Badge>
+              {/if}
+            </div>
+            {#if row.category}
+              <p class="text-xs text-muted-foreground">{row.category}</p>
+            {/if}
+          </Table.Cell>
+          <Table.Cell class="text-right font-medium tabular-nums">
+            {row.inStock}
+            {#if row.inStockTotal != null && row.inStockTotal !== row.inStock}
+              <span class="text-xs font-normal text-muted-foreground">
+                / {row.inStockTotal}
+              </span>
+            {/if}
+          </Table.Cell>
+          <Table.Cell class="text-right tabular-nums text-muted-foreground">
+            {row.lowStockThreshold ?? "—"}
+          </Table.Cell>
+          <Table.Cell class="text-muted-foreground">
+            {format(row.nextExpiry)}
+          </Table.Cell>
+          {#if showLocations}
+            <Table.Cell class="text-muted-foreground">
+              {stashes(row.batches)}
+            </Table.Cell>
+          {/if}
+          <Table.Cell class="text-right tabular-nums text-muted-foreground">
+            {row.batches.length}
+          </Table.Cell>
+          <Table.Cell>
+            <div class="flex justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-8 w-8"
+                onclick={() => onRestock(row)}
+                aria-label={`Restock ${row.name}`}
+                title="Restock"
+              >
+                <RefreshCw class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-8 w-8"
+                disabled={row.batches.length === 0}
+                onclick={() => onUse(row)}
+                aria-label={`Use ${row.name}`}
+                title="Use"
+              >
+                <Undo2 class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-8 w-8 text-muted-foreground"
+                disabled={row.batches.length === 0}
+                onclick={() => onLogWaste(row)}
+                aria-label={`Log waste for ${row.name}`}
+                title="Log waste"
+              >
+                <!-- Not a bin: discarding stock is a different act from deleting the item, and the
+                     two sit next to each other in this row. -->
+                <TriangleAlert class="h-3.5 w-3.5" />
+              </Button>
+              {#if onDelete}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-8 w-8 text-muted-foreground"
+                  onclick={() => onDelete(row)}
+                  aria-label={`Delete ${row.name}`}
+                  title="Delete item"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                </Button>
+              {/if}
+            </div>
+          </Table.Cell>
+        </Table.Row>
+      {/each}
+    </Table.Body>
+  </Table.Root>
+</div>
