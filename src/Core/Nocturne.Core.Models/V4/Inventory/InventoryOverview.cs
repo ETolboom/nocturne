@@ -26,16 +26,14 @@ public sealed record InventoryOverviewItem
     public string? Label { get; init; }
 
     /// <summary>
-    /// On-hand count summed across the open batches this payload covers. When the Overview is
-    /// filtered by location this is the count <em>at that location</em>; otherwise it equals
-    /// <see cref="InStockTotal"/>.
+    /// On-hand count across every open batch, wherever it is kept. The Overview is always global —
+    /// per-stash counts live on <see cref="InventoryLocationItem"/> instead.
     /// </summary>
     public required int InStock { get; init; }
 
     /// <summary>
-    /// On-hand count across every open batch regardless of location — what
-    /// <see cref="LowStockThreshold"/> and <see cref="IsLow"/> are measured against. Lets a
-    /// location-filtered card show "3 here of 12 total" without the frontend summing anything.
+    /// Same value as <see cref="InStock"/>, kept so a card can render the "here of total" pair from
+    /// one shape whether it was fed by the Overview or by a location page.
     /// </summary>
     public required int InStockTotal { get; init; }
 
@@ -43,8 +41,7 @@ public sealed record InventoryOverviewItem
     public int? LowStockThreshold { get; init; }
 
     /// <summary>
-    /// True when a threshold is set and <see cref="InStockTotal"/> is at or below it. Low stock is a
-    /// property of the item, not of a location, so it is unaffected by the location filter.
+    /// True when a threshold is set and <see cref="InStock"/> is at or below it.
     /// </summary>
     public required bool IsLow { get; init; }
 

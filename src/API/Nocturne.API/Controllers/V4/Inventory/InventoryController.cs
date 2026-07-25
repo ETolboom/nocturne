@@ -33,48 +33,31 @@ public class InventoryController : ControllerBase
     /// Overview payload: every stocked item with summed stock, low-stock state, next expiry, and its
     /// open batches. The frontend groups by category and renders cards; it computes nothing itself.
     /// </summary>
-    /// <param name="location">
-    /// Optional storage location filter (exact, case-insensitive). When supplied, only items holding
-    /// stock at that location are returned, and each card's batches, stock count and next expiry cover
-    /// that location alone — the "what's in my travel bag?" view.
-    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     [HttpGet("overview")]
     [RemoteQuery]
     [ProducesResponseType(typeof(InventoryOverview), StatusCodes.Status200OK)]
     public async Task<ActionResult<InventoryOverview>> GetOverview(
-        [FromQuery] string? location = null,
         CancellationToken cancellationToken = default)
     {
-        var filter = string.IsNullOrWhiteSpace(location) ? null : location.Trim();
         var items = (await _repo.GetAllItemsAsync(cancellationToken)).ToList();
 
         var cards = new List<InventoryOverviewItem>(items.Count);
         foreach (var item in items)
         {
-            var allOpenBatches = (await _repo.GetOpenBatchesAsync(item.Id, cancellationToken)).ToList();
-            var inStockTotal = allOpenBatches.Sum(b => b.Quantity);
+            var openBatches = (await _repo.GetOpenBatchesAsync(item.Id, cancellationToken)).ToList();
+            var inStock = openBatches.Sum(b => b.Quantity);
 
-            // The threshold is a property of the item, so low stock is always judged on the total —
-            // only the visible batches and their count narrow to the filtered location.
-            var openBatches = filter is null
-                ? allOpenBatches
-                : allOpenBatches.Where(b => string.Equals(b.Location, filter, StringComparison.OrdinalIgnoreCase)).ToList();
-
-            if (filter is not null && openBatches.Count == 0)
-                continue;
-
-            var inStock = filter is null ? inStockTotal : openBatches.Sum(b => b.Quantity);
             var nextExpiry = openBatches
                 .Where(b => b.ExpirationDate is not null)
                 .Select(b => b.ExpirationDate!.Value)
                 .DefaultIfEmpty()
                 .Min();
 
-            // Counted across every stash, not just the filtered one, and folded case-insensitively to
-            // match the Locations page. Batches with no location share a single bucket, so an item
-            // split between "car" and nowhere still reads as two places and forces an explicit pick.
-            var locationCount = allOpenBatches
+            // Folded case-insensitively to match the Locations page. Batches with no location share a
+            // single bucket, so an item split between "car" and nowhere still reads as two places and
+            // makes the Use dialog ask which one.
+            var locationCount = openBatches
                 .Select(b => string.IsNullOrWhiteSpace(b.Location) ? null : b.Location.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
@@ -86,9 +69,9 @@ public class InventoryController : ControllerBase
                 Name = item.Name,
                 Label = item.Label,
                 InStock = inStock,
-                InStockTotal = inStockTotal,
+                InStockTotal = inStock,
                 LowStockThreshold = item.LowStockThreshold,
-                IsLow = item.LowStockThreshold is { } threshold && inStockTotal <= threshold,
+                IsLow = item.LowStockThreshold is { } threshold && inStock <= threshold,
                 NextExpiry = nextExpiry == default ? null : nextExpiry,
                 LocationCount = locationCount,
                 ProjectedRunOut = null, // Run-out projection wired as a fast follow (see plan).

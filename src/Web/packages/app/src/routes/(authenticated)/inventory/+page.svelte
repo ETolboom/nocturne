@@ -7,13 +7,10 @@
   import * as Select from "$lib/components/ui/select";
   import * as Command from "$lib/components/ui/command";
   import * as Collapsible from "$lib/components/ui/collapsible";
-  import * as Popover from "$lib/components/ui/popover";
   import LocationCombobox from "$lib/components/inventory/location-combobox.svelte";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
   import ItemCard from "$lib/components/inventory/item-card.svelte";
-  import { cn } from "$lib/utils";
   import {
-    Check,
     MapPin,
     Package,
     Plus,
@@ -39,24 +36,16 @@
     type InventoryCatalogEntry,
   } from "$lib/api/generated/nocturne-api-client";
 
-  // Location filter: the server narrows each card to the batches held there and recounts its stock,
-  // so "what's in the travel bag?" is one query rather than a client-side tally. "" is no filter.
-  let locationFilter = $state("");
-  let locationFilterOpen = $state(false);
-  const overview = $derived(
-    getOverview(locationFilter ? { location: locationFilter } : undefined)
-  );
+  // Always every item the tenant stocks. "What's in the travel bag?" is a different question, and
+  // it has its own page — narrowing this one made items held elsewhere vanish from the only screen
+  // that was supposed to show everything.
+  const overview = getOverview();
   const items = $derived(overview.current?.items ?? []);
 
   const catalog = getCatalog();
 
   const locationsQuery = getLocations();
   const locations = $derived(locationsQuery.current ?? []);
-
-  // Commands invalidate the unfiltered overview only, so a filtered view has to refetch itself.
-  async function refreshFilteredOverview() {
-    if (locationFilter) await overview.refresh();
-  }
 
   // --- Category labels & ordering (source of truth is the backend enum; labels live on the frontend). ---
   const categoryLabels: Record<number, string> = {
@@ -179,8 +168,7 @@
     addCategory = InventoryCategory.Insulin;
     addThreshold = null;
     addQuantity = 1;
-    // Adding while filtered is adding to the place you're looking at, same as restocking.
-    addLocation = locationFilter;
+    addLocation = "";
     addExpiry = "";
     addExpiryKey++;
   }
@@ -203,7 +191,6 @@
           expirationDate: addExpiry || undefined,
         },
       });
-      await refreshFilteredOverview();
       // Reveal the section the new item landed in, since sections start collapsed.
       openCategories[addCategory] = true;
       addOpen = false;
@@ -225,8 +212,7 @@
   function openRestock(item: InventoryOverviewItem) {
     restockItem = item;
     restockAmount = 1;
-    // Restocking while filtered is almost always restocking that location.
-    restockLocation = locationFilter;
+    restockLocation = "";
     restockExpiry = "";
     restockExpiryKey++;
     restockOpen = true;
@@ -245,7 +231,6 @@
           expirationDate: restockExpiry || undefined,
         },
       });
-      await refreshFilteredOverview();
       restockOpen = false;
     } finally {
       restockBusy = false;
@@ -297,7 +282,6 @@
         reason: useIsWaste ? useReason : InventoryTransactionReason.None,
         note: useNote.trim() || undefined,
       });
-      await refreshFilteredOverview();
       useOpen = false;
     } catch (err) {
       // Insufficient stock returns 409 with a message; surface it inline.
@@ -312,7 +296,6 @@
     if (!confirm(`Delete "${item.name}" and its stock? This cannot be undone.`))
       return;
     await deleteItem(item.id);
-    await refreshFilteredOverview();
   }
 </script>
 
@@ -328,36 +311,12 @@
     </div>
     <div class="flex items-center gap-2">
       {#if locations.length > 0}
-        <Popover.Root bind:open={locationFilterOpen}>
-          <Popover.Trigger>
-            {#snippet child({ props }: { props: Record<string, unknown> })}
-              <Button {...props} variant="outline" class="gap-1.5">
-                <MapPin class="h-4 w-4" />
-                {locationFilter || "All locations"}
-              </Button>
-            {/snippet}
-          </Popover.Trigger>
-          <Popover.Content class="w-56 p-1" align="end">
-            {#each ["", ...locations] as location (location)}
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                onclick={() => {
-                  locationFilter = location;
-                  locationFilterOpen = false;
-                }}
-              >
-                <Check
-                  class={cn(
-                    "h-4 w-4 shrink-0",
-                    locationFilter !== location && "text-transparent"
-                  )}
-                />
-                <span class="truncate">{location || "All locations"}</span>
-              </button>
-            {/each}
-          </Popover.Content>
-        </Popover.Root>
+        <!-- Locations are a place to go, not a lens on this page: narrowing here hid whatever was
+             kept elsewhere from the one screen meant to show everything. -->
+        <Button variant="outline" class="gap-1.5" href="/inventory/locations">
+          <MapPin class="h-4 w-4" />
+          Stashes
+        </Button>
       {/if}
       <Button onclick={() => openPicker()}>
         <Plus class="h-4 w-4" />
@@ -368,11 +327,7 @@
 
   {#if items.length === 0}
     <p class="text-sm text-muted-foreground">
-      {#if locationFilter}
-        Nothing stored in {locationFilter}.
-      {:else}
-        Nothing tracked yet — expand a category below to add your first supply.
-      {/if}
+      Nothing tracked yet — expand a category below to add your first supply.
     </p>
   {/if}
 
@@ -406,7 +361,7 @@
                 name={item.name ?? ""}
                 label={item.label}
                 inStock={item.inStock ?? 0}
-                inStockTotal={locationFilter ? item.inStockTotal : null}
+                inStockTotal={null}
                 lowStockThreshold={item.lowStockThreshold}
                 isLow={item.isLow ?? false}
                 nextExpiry={item.nextExpiry}
