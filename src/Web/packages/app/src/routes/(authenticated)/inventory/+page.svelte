@@ -251,7 +251,12 @@
   function openUse(item: InventoryOverviewItem, isWaste: boolean) {
     useItem = item;
     useIsWaste = isWaste;
-    useBatchId = item.openBatches?.[0]?.id ?? "";
+    // Only preselect when every unit sits in one place. With stock split across stashes the
+    // first-to-expire batch could be in a bag you aren't holding, and defaulting to it lets a use be
+    // logged against the wrong one without the user ever seeing which. The server counts the stashes
+    // (folding casing the same way the Stashes page does) so this stays a comparison, not a tally.
+    useBatchId =
+      (item.locationCount ?? 0) === 1 ? (item.openBatches?.[0]?.id ?? "") : "";
     useAmount = 1;
     useReason = isWaste
       ? InventoryTransactionReason.Expired
@@ -261,9 +266,13 @@
     useOpen = true;
   }
 
+  // Leads with the stash: when stock is split, where a batch is kept is the thing being chosen
+  // between, so it shouldn't be buried after the count.
   function batchLabel(b: InventoryBatch): string {
-    const parts: string[] = [`${b.quantity} left`];
-    if (b.location) parts.push(b.location);
+    const parts: string[] = [
+      b.location || "Not in a stash",
+      `${b.quantity} left`,
+    ];
     if (b.expirationDate) parts.push(`exp ${fmtDate(b.expirationDate)}`);
     return parts.join(" · ");
   }
@@ -594,7 +603,7 @@
               ? batchLabel(
                   (useItem?.openBatches ?? []).find((b) => b.id === useBatchId)!
                 )
-              : "Select a batch"}
+              : "Select where you're using from..."}
           </Select.Trigger>
           <Select.Content>
             {#each useItem?.openBatches ?? [] as batch (batch.id)}
