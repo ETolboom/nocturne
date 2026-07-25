@@ -52,6 +52,14 @@ public sealed record InventoryOverviewItem
     public DateOnly? NextExpiry { get; init; }
 
     /// <summary>
+    /// How many distinct stashes hold this item's open stock, folding casing the same way the
+    /// Locations page does; batches with no location count as one bucket. At 1 every unit sits in
+    /// one place, so the Use dialog may safely preselect the first-to-expire batch; above 1 it must
+    /// make the user pick, rather than silently drawing from whichever stash happened to sort first.
+    /// </summary>
+    public required int LocationCount { get; init; }
+
+    /// <summary>
     /// Projected run-out date, if computable. Null in v1 for every category — the TDD-average
     /// (insulin) and tracker-interval (sensors/cannulas) projections are wired as a fast follow.
     /// The field exists now so the card layout and client type are stable.

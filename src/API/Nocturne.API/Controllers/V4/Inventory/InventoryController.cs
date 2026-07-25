@@ -71,6 +71,14 @@ public class InventoryController : ControllerBase
                 .DefaultIfEmpty()
                 .Min();
 
+            // Counted across every stash, not just the filtered one, and folded case-insensitively to
+            // match the Locations page. Batches with no location share a single bucket, so an item
+            // split between "car" and nowhere still reads as two places and forces an explicit pick.
+            var locationCount = allOpenBatches
+                .Select(b => string.IsNullOrWhiteSpace(b.Location) ? null : b.Location.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+
             cards.Add(new InventoryOverviewItem
             {
                 Id = item.Id,
@@ -82,6 +90,7 @@ public class InventoryController : ControllerBase
                 LowStockThreshold = item.LowStockThreshold,
                 IsLow = item.LowStockThreshold is { } threshold && inStockTotal <= threshold,
                 NextExpiry = nextExpiry == default ? null : nextExpiry,
+                LocationCount = locationCount,
                 ProjectedRunOut = null, // Run-out projection wired as a fast follow (see plan).
                 LinkedTrackerDefinitionId = item.LinkedTrackerDefinitionId,
                 LinkedPatientInsulinId = item.LinkedPatientInsulinId,
@@ -94,8 +103,8 @@ public class InventoryController : ControllerBase
 
     /// <summary>
     /// The distinct storage locations currently holding stock. Locations are free text, so the Add /
-    /// Restock dialogs offer these as suggestions (rather than letting the user retype and fork
-    /// "car" into "Car"), and the Overview offers them as a filter.
+    /// Restock dialogs offer these as suggestions rather than letting the user retype and fork "car"
+    /// into "Car".
     /// </summary>
     [HttpGet("locations")]
     [RemoteQuery]
@@ -104,6 +113,62 @@ public class InventoryController : ControllerBase
     {
         var locations = await _repo.GetLocationsAsync(cancellationToken);
         return Ok(locations);
+    }
+
+    /// <summary>
+    /// The Locations list: one row per stash holding stock, with what it holds. Ends with a bucket for
+    /// stock that isn't in any stash — but only when at least one stash exists, since with none there
+    /// is no distinction to draw.
+    /// </summary>
+    [HttpGet("locations/summary")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(IReadOnlyList<InventoryLocationSummary>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<InventoryLocationSummary>>> GetLocationSummaries(
+        CancellationToken cancellationToken = default)
+    {
+        var summaries = await _repo.GetLocationSummariesAsync(cancellationToken);
+        return Ok(summaries);
+    }
+
+    /// <summary>
+    /// One stash's contents: the items held there, each with its count here against its global total,
+    /// and the batches behind them in FEFO order.
+    /// </summary>
+    /// <param name="slug">
+    /// The stash name (matched case-insensitively), or
+    /// <see cref="InventoryLocationName.UnassignedSlug"/> for stock with no location set. No valid
+    /// location name can equal that reserved segment.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpGet("locations/{slug}")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(InventoryLocationDetail), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<InventoryLocationDetail>> GetLocationDetail(
+        string slug,
+        CancellationToken cancellationToken = default)
+    {
+        var isUnassigned = string.Equals(slug, InventoryLocationName.UnassignedSlug, StringComparison.Ordinal);
+        var filter = isUnassigned ? null : slug.Trim();
+
+        var items = await _repo.GetLocationContentsAsync(filter, cancellationToken);
+
+        // A named stash exists only while something is in it, so an emptied one is genuinely gone and
+        // a stale bookmark should say so. The unassigned bucket is different: "everything is in a
+        // stash" is a good state to land on, not a missing page.
+        if (items.Count == 0 && !isUnassigned)
+            return NotFound();
+
+        return Ok(new InventoryLocationDetail
+        {
+            // Echo the canonical casing the repository resolved, not whatever the URL happened to say.
+            Name = isUnassigned ? null : items.SelectMany(i => i.BatchesHere)
+                .Select(b => b.Location)
+                .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))?.Trim() ?? filter,
+            IsUnassigned = isUnassigned,
+            TotalUnits = items.Sum(i => i.InStockHere),
+            Items = items,
+        });
     }
 
     #endregion
@@ -194,7 +259,7 @@ public class InventoryController : ControllerBase
     /// supplied, its first batch in the same call (the Add Item dialog's final step).
     /// </summary>
     [HttpPost("items")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory", "GetLocations"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory", "GetLocations", "GetLocationSummaries"])]
     [ProducesResponseType(typeof(InventoryItemDefinition), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InventoryItemDefinition>> CreateItem(
@@ -247,7 +312,7 @@ public class InventoryController : ControllerBase
 
     /// <summary>Soft-deletes an item definition and its batches.</summary>
     [HttpDelete("items/{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory", "GetLocations"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetItems", "GetHistory", "GetLocations", "GetLocationSummaries"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteItem(Guid id, CancellationToken cancellationToken = default)
     {
@@ -263,7 +328,7 @@ public class InventoryController : ControllerBase
     /// Adds stock — either a new batch or a top-up of an existing one. Writes a Restock ledger row.
     /// </summary>
     [HttpPost("restock")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory", "GetLocations"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory", "GetLocations", "GetLocationSummaries"])]
     [ProducesResponseType(typeof(InventoryStockChange), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -291,7 +356,7 @@ public class InventoryController : ControllerBase
     /// (409) if the batch lacks the requested quantity; stock never goes negative.
     /// </summary>
     [HttpPost("consume")]
-    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory", "GetLocations"])]
+    [RemoteCommand(Invalidates = ["GetOverview", "GetHistory", "GetLocations", "GetLocationSummaries"])]
     [ProducesResponseType(typeof(InventoryStockChange), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

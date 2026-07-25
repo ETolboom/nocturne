@@ -42,6 +42,24 @@ public interface IInventoryRepository
     Task<IEnumerable<string>> GetLocationsAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// Returns one summary row per stash holding open stock, alphabetically, plus a trailing bucket
+    /// for stock with no location set. Locations are grouped case-insensitively, so "car" and "Car"
+    /// are one stash displayed in its most recently used casing.
+    ///
+    /// The bucket is only appended when at least one <em>named</em> stash exists: with no stashes
+    /// there is nothing to contrast it against — every item is implicitly loose — so the concept
+    /// stays out of the UI entirely rather than the frontend deciding when to hide it.
+    /// </summary>
+    Task<IReadOnlyList<InventoryLocationSummary>> GetLocationSummariesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Returns the items holding open stock at one location, each with what's held here, that item's
+    /// global total for context, and the batches here in FEFO order. Matching is case-insensitive;
+    /// pass null to select the stock with no location set.
+    /// </summary>
+    Task<IReadOnlyList<InventoryLocationItem>> GetLocationContentsAsync(string? location, CancellationToken ct = default);
+
+    /// <summary>
     /// Adds stock. If <paramref name="batchId"/> is supplied, tops up that batch atomically; otherwise
     /// creates a new batch from <paramref name="batch"/>. Writes a Restock ledger row in the same
     /// transaction and returns the resulting batch plus the ledger entry.
