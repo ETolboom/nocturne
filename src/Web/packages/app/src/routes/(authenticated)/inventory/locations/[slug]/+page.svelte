@@ -44,6 +44,7 @@
 
   function batchLabel(b: InventoryBatch): string {
     const parts: string[] = [`${b.quantity} left`];
+    if (b.batchLotNumber) parts.push(`lot ${b.batchLotNumber}`);
     if (b.expirationDate) parts.push(`exp ${fmtDate(b.expirationDate)}`);
     else parts.push("no expiry");
     return parts.join(" · ");
@@ -53,6 +54,7 @@
   let restockOpen = $state(false);
   let restockItem = $state<InventoryLocationItem | null>(null);
   let restockAmount = $state<number>(1);
+  let restockLot = $state("");
   let restockExpiry = $state("");
   let restockExpiryKey = $state(0);
   let restockBusy = $state(false);
@@ -60,6 +62,7 @@
   function openRestock(item: InventoryLocationItem) {
     restockItem = item;
     restockAmount = 1;
+    restockLot = "";
     restockExpiry = "";
     restockExpiryKey++;
     restockOpen = true;
@@ -78,6 +81,7 @@
           location: detail?.isUnassigned
             ? undefined
             : (detail?.name ?? undefined),
+          batchLotNumber: restockLot.trim() || undefined,
           expirationDate: restockExpiry || undefined,
         },
       });
@@ -156,12 +160,13 @@
       {/if}
       <div>
         <h1 class="text-2xl font-bold tracking-tight">
-          {detail?.name ?? "Not in a stash"}
+          {detail?.name ?? "Main supply"}
         </h1>
         <p class="text-muted-foreground">
           {#if detail?.isUnassigned}
-            Stock you haven't filed anywhere. It counts towards your totals just
-            like everything else.
+            {detail?.totalUnits ?? 0} unit{(detail?.totalUnits ?? 0) === 1
+              ? ""
+              : "s"} that aren't split out into a named stash.
           {:else}
             {detail?.totalUnits ?? 0} unit{(detail?.totalUnits ?? 0) === 1
               ? ""
@@ -207,7 +212,7 @@
       <Dialog.Title>Restock {restockItem?.name}</Dialog.Title>
       <Dialog.Description>
         Adds a new batch to {detail?.isUnassigned
-          ? "your unfiled stock"
+          ? "your main supply"
           : detail?.name}.
       </Dialog.Description>
     </Dialog.Header>
@@ -221,15 +226,25 @@
           bind:value={restockAmount}
         />
       </div>
-      <div class="space-y-1.5">
-        <Label for="restock-exp">Expiry (optional)</Label>
-        {#key restockExpiryKey}
-          <ExpiryInput
-            id="restock-exp"
-            bind:value={restockExpiry}
-            format={fmtDate}
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <Label for="restock-lot">Lot number (optional)</Label>
+          <Input
+            id="restock-lot"
+            bind:value={restockLot}
+            placeholder="e.g. A23F4B"
           />
-        {/key}
+        </div>
+        <div class="space-y-1.5">
+          <Label for="restock-exp">Expiry (optional)</Label>
+          {#key restockExpiryKey}
+            <ExpiryInput
+              id="restock-exp"
+              bind:value={restockExpiry}
+              format={fmtDate}
+            />
+          {/key}
+        </div>
       </div>
     </div>
     <Dialog.Footer>
@@ -251,32 +266,39 @@
   <Dialog.Content class="sm:max-w-[440px]">
     <Dialog.Header>
       <Dialog.Title>
-        {useIsWaste ? "Log waste" : "Use"} — {useItem?.name}
+        {useIsWaste ? "Log waste" : "Use"}
+        {useItem?.name}
       </Dialog.Title>
       <Dialog.Description>
         {useIsWaste ? "Record discarded stock" : "Remove stock"} from {detail?.isUnassigned
-          ? "your unfiled stock"
+          ? "your main supply"
           : detail?.name}.
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-2">
-      <div class="space-y-1.5">
-        <Label for="use-batch">Batch</Label>
-        <Select.Root type="single" bind:value={useBatchId}>
-          <Select.Trigger id="use-batch">
-            {(useItem?.batchesHere ?? []).find((b) => b.id === useBatchId)
-              ? batchLabel(
-                  (useItem?.batchesHere ?? []).find((b) => b.id === useBatchId)!
-                )
-              : "Select a batch"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each useItem?.batchesHere ?? [] as batch (batch.id)}
-              <Select.Item value={batch.id ?? ""} label={batchLabel(batch)} />
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
+      <!-- One batch is no choice at all — the field would only ever restate what's already on the
+           card, so it appears once there's actually something to pick between. -->
+      {#if (useItem?.batchesHere?.length ?? 0) > 1}
+        <div class="space-y-1.5">
+          <Label for="use-batch">Batch</Label>
+          <Select.Root type="single" bind:value={useBatchId}>
+            <Select.Trigger id="use-batch">
+              {(useItem?.batchesHere ?? []).find((b) => b.id === useBatchId)
+                ? batchLabel(
+                    (useItem?.batchesHere ?? []).find(
+                      (b) => b.id === useBatchId
+                    )!
+                  )
+                : "Select a batch"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each useItem?.batchesHere ?? [] as batch (batch.id)}
+                <Select.Item value={batch.id ?? ""} label={batchLabel(batch)} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+      {/if}
       <div class="space-y-1.5">
         <Label for="use-amount">Quantity</Label>
         <Input id="use-amount" type="number" min="1" bind:value={useAmount} />

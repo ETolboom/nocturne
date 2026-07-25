@@ -21,7 +21,11 @@
   let activeFilter = $state<number | null>(null);
 
   const history = $derived(
-    getHistory(activeFilter === null ? {} : { type: activeFilter as InventoryTransactionType })
+    getHistory(
+      activeFilter === null
+        ? {}
+        : { type: activeFilter as InventoryTransactionType }
+    )
   );
   const data = $derived(history.current);
 
@@ -37,7 +41,11 @@
   function fmtDate(d: Date | string | undefined | null): string {
     if (!d) return "—";
     const date = typeof d === "string" ? new Date(d) : d;
-    return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
   }
 
   function isSoon(d: Date | string): boolean {
@@ -60,7 +68,9 @@
     <div class="flex items-center gap-2">
       <CalendarClock class="h-5 w-5" />
       <h2 class="text-lg font-semibold">Upcoming expirations</h2>
-      <Badge variant="secondary">{data?.upcomingExpirations?.length ?? 0}</Badge>
+      <Badge variant="secondary">
+        {data?.upcomingExpirations?.length ?? 0}
+      </Badge>
     </div>
     <Card>
       <CardContent class="p-0">
@@ -83,16 +93,28 @@
                   <span class="inline-flex items-center gap-2">
                     {fmtDate(row.expirationDate)}
                     {#if row.expirationDate && isSoon(row.expirationDate)}
-                      <Badge variant="outline" class="border-amber-500 text-amber-600">Soon</Badge>
+                      <Badge
+                        variant="outline"
+                        class="border-amber-500 text-amber-600"
+                      >
+                        Soon
+                      </Badge>
                     {/if}
                   </span>
                 </Table.Cell>
-                <Table.Cell class="text-muted-foreground">{row.batchLotNumber || "—"}</Table.Cell>
-                <Table.Cell class="text-muted-foreground">{row.location || "Not in a stash"}</Table.Cell>
+                <Table.Cell class="text-muted-foreground">
+                  {row.batchLotNumber || "—"}
+                </Table.Cell>
+                <Table.Cell class="text-muted-foreground">
+                  {row.location || "Main supply"}
+                </Table.Cell>
               </Table.Row>
             {:else}
               <Table.Row>
-                <Table.Cell colspan={5} class="py-6 text-center text-muted-foreground">
+                <Table.Cell
+                  colspan={5}
+                  class="py-6 text-center text-muted-foreground"
+                >
                   No upcoming expirations.
                 </Table.Cell>
               </Table.Row>
@@ -138,16 +160,28 @@
           <Table.Body>
             {#each data?.ledger ?? [] as entry (entry.transaction?.id)}
               <Table.Row>
-                <Table.Cell class="text-muted-foreground">{fmtDate(entry.transaction?.createdAt)}</Table.Cell>
+                <Table.Cell class="text-muted-foreground">
+                  {fmtDate(entry.transaction?.createdAt)}
+                </Table.Cell>
                 <Table.Cell class="font-medium">{entry.itemName}</Table.Cell>
-                <Table.Cell>{typeLabels[entry.transaction?.type ?? 0]}</Table.Cell>
-                <Table.Cell>{(entry.transaction?.changeAmount ?? 0) > 0 ? "+" : ""}{entry.transaction?.changeAmount}</Table.Cell>
+                <Table.Cell>
+                  {typeLabels[entry.transaction?.type ?? 0]}
+                </Table.Cell>
+                <Table.Cell>
+                  {(entry.transaction?.changeAmount ?? 0) > 0 ? "+" : ""}{entry
+                    .transaction?.changeAmount}
+                </Table.Cell>
                 <Table.Cell>{entry.transaction?.quantityAfter}</Table.Cell>
-                <Table.Cell class="text-muted-foreground">{entry.transaction?.note || "—"}</Table.Cell>
+                <Table.Cell class="text-muted-foreground">
+                  {entry.transaction?.note || "—"}
+                </Table.Cell>
               </Table.Row>
             {:else}
               <Table.Row>
-                <Table.Cell colspan={6} class="py-6 text-center text-muted-foreground">
+                <Table.Cell
+                  colspan={6}
+                  class="py-6 text-center text-muted-foreground"
+                >
                   No transactions yet.
                 </Table.Cell>
               </Table.Row>

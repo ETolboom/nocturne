@@ -173,6 +173,7 @@
   // nothing, so the field starts at one and the server rejects anything lower.
   let addQuantity = $state<number>(1);
   let addLocation = $state("");
+  let addLot = $state("");
   let addExpiry = $state("");
   // Remounts the expiry field between openings so it doesn't keep the previous item's text.
   let addExpiryKey = $state(0);
@@ -187,6 +188,7 @@
     addThreshold = null;
     addQuantity = 1;
     addLocation = "";
+    addLot = "";
     addExpiry = "";
     addExpiryKey++;
   }
@@ -206,6 +208,7 @@
         initialBatch: {
           quantity: addQuantity,
           location: addLocation.trim() || undefined,
+          batchLotNumber: addLot.trim() || undefined,
           expirationDate: addExpiry || undefined,
         },
       });
@@ -223,6 +226,7 @@
   let restockItem = $state<InventoryOverviewItem | null>(null);
   let restockAmount = $state<number>(1);
   let restockLocation = $state("");
+  let restockLot = $state("");
   let restockExpiry = $state("");
   let restockExpiryKey = $state(0);
   let restockBusy = $state(false);
@@ -231,6 +235,7 @@
     restockItem = item;
     restockAmount = 1;
     restockLocation = "";
+    restockLot = "";
     restockExpiry = "";
     restockExpiryKey++;
     restockOpen = true;
@@ -246,6 +251,7 @@
         newBatch: {
           quantity: restockAmount,
           location: restockLocation.trim() || undefined,
+          batchLotNumber: restockLot.trim() || undefined,
           expirationDate: restockExpiry || undefined,
         },
       });
@@ -287,10 +293,8 @@
   // Leads with the stash: when stock is split, where a batch is kept is the thing being chosen
   // between, so it shouldn't be buried after the count.
   function batchLabel(b: InventoryBatch): string {
-    const parts: string[] = [
-      b.location || "Not in a stash",
-      `${b.quantity} left`,
-    ];
+    const parts: string[] = [b.location || "Main supply", `${b.quantity} left`];
+    if (b.batchLotNumber) parts.push(`lot ${b.batchLotNumber}`);
     if (b.expirationDate) parts.push(`exp ${fmtDate(b.expirationDate)}`);
     return parts.join(" · ");
   }
@@ -554,6 +558,10 @@
           {/key}
         </div>
       </div>
+      <div class="space-y-1.5">
+        <Label for="add-lot">Lot number (optional)</Label>
+        <Input id="add-lot" bind:value={addLot} placeholder="e.g. A23F4B" />
+      </div>
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (addOpen = false)}>
@@ -601,6 +609,14 @@
           {/key}
         </div>
       </div>
+      <div class="space-y-1.5">
+        <Label for="restock-lot">Lot number (optional)</Label>
+        <Input
+          id="restock-lot"
+          bind:value={restockLot}
+          placeholder="e.g. A23F4B"
+        />
+      </div>
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (restockOpen = false)}>
@@ -621,30 +637,38 @@
   <Dialog.Content class="sm:max-w-[440px]">
     <Dialog.Header>
       <Dialog.Title>
-        {useIsWaste ? "Log waste" : "Use"} — {useItem?.name}
+        {useIsWaste ? "Log waste" : "Use"}
+        {useItem?.name}
       </Dialog.Title>
       <Dialog.Description>
         {useIsWaste ? "Record discarded stock." : "Remove stock from a batch."}
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-4 py-2">
-      <div class="space-y-1.5">
-        <Label for="use-batch">Batch</Label>
-        <Select.Root type="single" bind:value={useBatchId}>
-          <Select.Trigger id="use-batch">
-            {(useItem?.openBatches ?? []).find((b) => b.id === useBatchId)
-              ? batchLabel(
-                  (useItem?.openBatches ?? []).find((b) => b.id === useBatchId)!
-                )
-              : "Select where you're using from..."}
-          </Select.Trigger>
-          <Select.Content>
-            {#each useItem?.openBatches ?? [] as batch (batch.id)}
-              <Select.Item value={batch.id ?? ""} label={batchLabel(batch)} />
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
+      <!-- One batch is no choice at all, so the field only appears when there's something to pick
+           between. That is also exactly when the pick matters: more than one batch means stock may
+           be split across stashes, and openUse leaves it unselected so it has to be chosen. -->
+      {#if (useItem?.openBatches?.length ?? 0) > 1}
+        <div class="space-y-1.5">
+          <Label for="use-batch">Batch</Label>
+          <Select.Root type="single" bind:value={useBatchId}>
+            <Select.Trigger id="use-batch">
+              {(useItem?.openBatches ?? []).find((b) => b.id === useBatchId)
+                ? batchLabel(
+                    (useItem?.openBatches ?? []).find(
+                      (b) => b.id === useBatchId
+                    )!
+                  )
+                : "Select where you're using from..."}
+            </Select.Trigger>
+            <Select.Content>
+              {#each useItem?.openBatches ?? [] as batch (batch.id)}
+                <Select.Item value={batch.id ?? ""} label={batchLabel(batch)} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+      {/if}
       <div class="space-y-1.5">
         <Label for="use-amount">Quantity</Label>
         <Input id="use-amount" type="number" min="1" bind:value={useAmount} />

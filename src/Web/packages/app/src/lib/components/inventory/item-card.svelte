@@ -135,7 +135,7 @@
         <ul class="space-y-1 rounded-md bg-muted/40 p-2 text-xs">
           {#each batches as batch (batch.id)}
             <li class="flex items-center justify-between gap-2">
-              <span>{batch.location || "Not in a stash"}</span>
+              <span>{batch.location || "Main supply"}</span>
               <span class="text-muted-foreground">
                 {batch.quantity}{batch.expirationDate
                   ? ` · exp ${format(batch.expirationDate)}`

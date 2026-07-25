@@ -35,7 +35,7 @@
         <MapPin class="h-8 w-8 text-muted-foreground" />
         <p class="font-medium">No stashes yet</p>
         <p class="max-w-md text-sm text-muted-foreground">
-          All your stock lives on the Overview. Give a location when you add or
+          Everything is in your main supply. Name a location when you add or
           restock an item — "Travel bag", "Home closet" — and it shows up here.
         </p>
       </CardContent>
@@ -57,7 +57,7 @@
                     <MapPin class="h-4 w-4 shrink-0 text-muted-foreground" />
                   {/if}
                   <p class="truncate font-semibold">
-                    {summary.name ?? "Not in a stash"}
+                    {summary.name ?? "Main supply"}
                   </p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
