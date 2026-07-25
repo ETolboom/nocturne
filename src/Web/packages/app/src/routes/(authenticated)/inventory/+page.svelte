@@ -10,6 +10,7 @@
   import LocationCombobox from "$lib/components/inventory/location-combobox.svelte";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
   import ItemCard from "$lib/components/inventory/item-card.svelte";
+  import { PersistedState } from "runed";
   import {
     MapPin,
     Package,
@@ -65,9 +66,7 @@
     InventoryCategory.Misc,
   ];
 
-  // The category enum is exhaustive, so every category gets a section whether or not it holds
-  // stock — an empty one still offers its "Add <Category>" tile.
-  const grouped = $derived.by(() => {
+  const allGroups = $derived.by(() => {
     const map = new Map<number, InventoryOverviewItem[]>();
     for (const item of items) {
       const c = item.category ?? InventoryCategory.Misc;
@@ -84,6 +83,25 @@
       };
     });
   });
+
+  // Whether to keep empty categories on screen once there's stock. Persisted so the choice survives
+  // a reload, like the appearance preferences.
+  const showEmptyCategories = new PersistedState(
+    "inventory:show-empty-categories",
+    false
+  );
+
+  // An empty inventory shows all six as a visual aid — they're the map of what you *could* track,
+  // and there's nothing else on the page yet. Once anything is stocked that stops being guidance and
+  // starts being clutter: someone who only uses a pump doesn't need four headings they'll never
+  // open, so the empty ones fold behind a toggle.
+  const emptyCount = $derived(
+    allGroups.filter((g) => g.items.length === 0).length
+  );
+  const hideEmpty = $derived(items.length > 0 && !showEmptyCategories.current);
+  const grouped = $derived(
+    hideEmpty ? allGroups.filter((g) => g.items.length > 0) : allGroups
+  );
 
   // Sections are collapsed by default; expansion is per-category and client-only.
   let openCategories = $state<Record<number, boolean>>({});
@@ -400,6 +418,21 @@
         </Collapsible.Content>
       </Collapsible.Root>
     {/each}
+
+    {#if items.length > 0 && emptyCount > 0}
+      <button
+        type="button"
+        class="px-1 py-2 text-sm text-muted-foreground hover:text-foreground"
+        onclick={() =>
+          (showEmptyCategories.current = !showEmptyCategories.current)}
+      >
+        {#if hideEmpty}
+          Show {emptyCount} empty categor{emptyCount === 1 ? "y" : "ies"}
+        {:else}
+          Hide empty categories
+        {/if}
+      </button>
+    {/if}
   </div>
 </div>
 
