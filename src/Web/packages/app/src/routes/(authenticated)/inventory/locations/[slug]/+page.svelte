@@ -7,6 +7,7 @@
   import * as Dialog from "$lib/components/ui/dialog";
   import * as Select from "$lib/components/ui/select";
   import * as ToggleGroup from "$lib/components/ui/toggle-group";
+  import { Separator } from "$lib/components/ui/separator";
   import ItemCard from "$lib/components/inventory/item-card.svelte";
   import ItemTable from "$lib/components/inventory/item-table.svelte";
   import type { ItemRow } from "$lib/components/inventory/item-row";
@@ -301,9 +302,15 @@
           bind:value={restockAmount}
         />
       </div>
+      <div class="flex items-center gap-3 pt-1">
+        <span class="text-xs font-medium text-muted-foreground">
+          Additional
+        </span>
+        <Separator class="flex-1" />
+      </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
-          <Label for="restock-lot">Lot number (optional)</Label>
+          <Label for="restock-lot">Lot number</Label>
           <Input
             id="restock-lot"
             bind:value={restockLot}
@@ -311,7 +318,7 @@
           />
         </div>
         <div class="space-y-1.5">
-          <Label for="restock-exp">Expiry (optional)</Label>
+          <Label for="restock-exp">Expiry</Label>
           {#key restockExpiryKey}
             <ExpiryInput
               id="restock-exp"
@@ -324,7 +331,7 @@
       <!-- Only for a batch of one: a serial names a single unit, so there's nowhere to put five. -->
       {#if restockAmount === 1}
         <div class="space-y-1.5">
-          <Label for="restock-serial">Serial number (optional)</Label>
+          <Label for="restock-serial">Serial number</Label>
           <Input
             id="restock-serial"
             bind:value={restockSerial}

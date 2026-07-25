@@ -8,6 +8,7 @@
   import * as Command from "$lib/components/ui/command";
   import * as Collapsible from "$lib/components/ui/collapsible";
   import * as ToggleGroup from "$lib/components/ui/toggle-group";
+  import { Separator } from "$lib/components/ui/separator";
   import LocationCombobox from "$lib/components/inventory/location-combobox.svelte";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
   import ItemCard from "$lib/components/inventory/item-card.svelte";
@@ -604,6 +605,8 @@
         the name/label.
       </Dialog.Description>
     </Dialog.Header>
+    <!-- Split so the heading carries the "optional" instead of every label repeating it: above the
+         rule is what an item needs to exist, below is what you happen to know about this batch. -->
     <div class="space-y-4 py-2">
       <div class="space-y-1.5">
         <Label for="add-name">Name</Label>
@@ -613,25 +616,39 @@
           placeholder="e.g. FreeStyle Libre 2 sensors"
         />
       </div>
-      <div class="space-y-1.5">
-        <Label for="add-category">Category</Label>
-        <Select.Root
-          type="single"
-          value={String(addCategory)}
-          onValueChange={(v) => (addCategory = Number(v))}
-        >
-          <Select.Trigger id="add-category">
-            {categoryLabels[addCategory]}
-          </Select.Trigger>
-          <Select.Content>
-            {#each categoryOrder as c (c)}
-              <Select.Item value={String(c)} label={categoryLabels[c]} />
-            {/each}
-          </Select.Content>
-        </Select.Root>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1.5">
+          <Label for="add-category">Category</Label>
+          <Select.Root
+            type="single"
+            value={String(addCategory)}
+            onValueChange={(v) => (addCategory = Number(v))}
+          >
+            <Select.Trigger id="add-category" class="w-full">
+              {categoryLabels[addCategory]}
+            </Select.Trigger>
+            <Select.Content>
+              {#each categoryOrder as c (c)}
+                <Select.Item value={String(c)} label={categoryLabels[c]} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+        <div class="space-y-1.5">
+          <Label for="add-qty">Starting quantity</Label>
+          <Input id="add-qty" type="number" min="1" bind:value={addQuantity} />
+        </div>
       </div>
+
+      <div class="flex items-center gap-3 pt-1">
+        <span class="text-xs font-medium text-muted-foreground">
+          Additional
+        </span>
+        <Separator class="flex-1" />
+      </div>
+
       <div class="space-y-1.5">
-        <Label for="add-label">Label / notes (optional)</Label>
+        <Label for="add-label">Label / notes</Label>
         <Input
           id="add-label"
           bind:value={addLabel}
@@ -640,51 +657,45 @@
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
+          <Label for="add-loc">Location</Label>
+          <LocationCombobox id="add-loc" bind:value={addLocation} {locations} />
+        </div>
+        <div class="space-y-1.5">
           <Label for="add-threshold">Low-stock threshold</Label>
           <Input
             id="add-threshold"
             type="number"
             min="0"
             bind:value={addThreshold}
-            placeholder="Optional"
+            placeholder="Warn below…"
           />
-        </div>
-        <div class="space-y-1.5">
-          <Label for="add-qty">Starting quantity</Label>
-          <Input id="add-qty" type="number" min="1" bind:value={addQuantity} />
         </div>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
-          <Label for="add-loc">Location (optional)</Label>
-          <LocationCombobox id="add-loc" bind:value={addLocation} {locations} />
-        </div>
-        <div class="space-y-1.5">
-          <Label for="add-exp">Expiry (optional)</Label>
+          <Label for="add-exp">Expiry</Label>
           {#key addExpiryKey}
             <ExpiryInput id="add-exp" bind:value={addExpiry} format={fmtDate} />
           {/key}
         </div>
-      </div>
-      <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
-          <Label for="add-lot">Lot number (optional)</Label>
+          <Label for="add-lot">Lot number</Label>
           <Input id="add-lot" bind:value={addLot} placeholder="e.g. A23F4B" />
         </div>
-        <!-- Serial identifies one physical unit, so it can only be recorded when the batch is one
-             unit. Adding five sensors would give five serials and nowhere to put them; the field
-             disappears rather than quietly attaching one of them to the whole batch. -->
-        {#if addQuantity === 1}
-          <div class="space-y-1.5">
-            <Label for="add-serial">Serial number (optional)</Label>
-            <Input
-              id="add-serial"
-              bind:value={addSerial}
-              placeholder="e.g. SN-99182"
-            />
-          </div>
-        {/if}
       </div>
+      <!-- Serial identifies one physical unit, so it can only be recorded when the batch is one
+           unit. Adding five sensors would give five serials and nowhere to put them; the field
+           disappears rather than quietly attaching one of them to the whole batch. -->
+      {#if addQuantity === 1}
+        <div class="space-y-1.5">
+          <Label for="add-serial">Serial number</Label>
+          <Input
+            id="add-serial"
+            bind:value={addSerial}
+            placeholder="e.g. SN-99182"
+          />
+        </div>
+      {/if}
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (addOpen = false)}>
@@ -712,9 +723,15 @@
           bind:value={restockAmount}
         />
       </div>
+      <div class="flex items-center gap-3 pt-1">
+        <span class="text-xs font-medium text-muted-foreground">
+          Additional
+        </span>
+        <Separator class="flex-1" />
+      </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
-          <Label for="restock-loc">Location (optional)</Label>
+          <Label for="restock-loc">Location</Label>
           <LocationCombobox
             id="restock-loc"
             bind:value={restockLocation}
@@ -722,7 +739,7 @@
           />
         </div>
         <div class="space-y-1.5">
-          <Label for="restock-exp">Expiry (optional)</Label>
+          <Label for="restock-exp">Expiry</Label>
           {#key restockExpiryKey}
             <ExpiryInput
               id="restock-exp"
@@ -734,7 +751,7 @@
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div class="space-y-1.5">
-          <Label for="restock-lot">Lot number (optional)</Label>
+          <Label for="restock-lot">Lot number</Label>
           <Input
             id="restock-lot"
             bind:value={restockLot}
@@ -743,7 +760,7 @@
         </div>
         {#if restockAmount === 1}
           <div class="space-y-1.5">
-            <Label for="restock-serial">Serial number (optional)</Label>
+            <Label for="restock-serial">Serial number</Label>
             <Input
               id="restock-serial"
               bind:value={restockSerial}
