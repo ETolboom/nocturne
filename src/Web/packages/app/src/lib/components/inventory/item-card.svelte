@@ -150,11 +150,22 @@
         {batches.length} batch{batches.length === 1 ? "" : "es"}
       </button>
       {#if expanded}
-        <ul class="space-y-1 rounded-md bg-muted/40 p-2 text-xs">
+        <!-- Lot sits under the stash rather than beside the count: it's the thing you check a
+             recall notice or a carton against, so it needs to be readable, but it isn't what you
+             scan the list for. Serial number is deliberately absent — it identifies a single unit
+             while a batch is a quantity of them, so it can't be shown per batch without lying. -->
+        <ul class="space-y-1.5 rounded-md bg-muted/40 p-2 text-xs">
           {#each batches as batch (batch.id)}
-            <li class="flex items-center justify-between gap-2">
-              <span>{batch.location || "Main supply"}</span>
-              <span class="text-muted-foreground">
+            <li class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <span>{batch.location || "Main supply"}</span>
+                {#if batch.batchLotNumber}
+                  <span class="ml-1.5 font-mono text-muted-foreground">
+                    lot {batch.batchLotNumber}
+                  </span>
+                {/if}
+              </div>
+              <span class="shrink-0 text-muted-foreground">
                 {batch.quantity}{batch.expirationDate
                   ? ` · exp ${format(batch.expirationDate)}`
                   : ""}
