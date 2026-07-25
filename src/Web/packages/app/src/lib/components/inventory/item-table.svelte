@@ -48,8 +48,10 @@
 <div class="overflow-x-auto rounded-md border">
   <Table.Root>
     <Table.Header>
+      <!-- The shared cell style is a flat p-2, which leaves the outer columns flush against the
+           table border. Pad the first and last so the content sits inside the frame. -->
       <Table.Row>
-        <Table.Head>Item</Table.Head>
+        <Table.Head class="pl-4">Item</Table.Head>
         <Table.Head class="text-right">In stock</Table.Head>
         <Table.Head class="text-right">Threshold</Table.Head>
         <Table.Head>Next expiry</Table.Head>
@@ -57,13 +59,17 @@
           <Table.Head>Stash</Table.Head>
         {/if}
         <Table.Head class="text-right">Batches</Table.Head>
-        <Table.Head class="w-px"></Table.Head>
+        <!-- w-px keeps the actions column to its content; the header text would otherwise stretch
+             it and leave a gap between Batches and the buttons. -->
+        <Table.Head class="w-px pr-4">
+          <span class="sr-only">Actions</span>
+        </Table.Head>
       </Table.Row>
     </Table.Header>
     <Table.Body>
       {#each rows as row (row.id)}
         <Table.Row>
-          <Table.Cell>
+          <Table.Cell class="pl-4">
             <div class="flex items-center gap-2">
               <div class="min-w-0">
                 <p class="truncate font-medium">{row.name}</p>
@@ -103,7 +109,7 @@
           <Table.Cell class="text-right tabular-nums text-muted-foreground">
             {row.batches.length}
           </Table.Cell>
-          <Table.Cell>
+          <Table.Cell class="pr-4">
             <div class="flex justify-end gap-1">
               <Button
                 variant="ghost"

@@ -108,8 +108,14 @@
     hideEmpty ? allGroups.filter((g) => g.items.length > 0) : allGroups
   );
 
-  // Sections are collapsed by default; expansion is per-category and client-only.
-  let openCategories = $state<Record<number, boolean>>({});
+  // Per-category expansion, client-only. Unset means "follow the default", so a category the user
+  // hasn't touched opens as soon as it holds stock — landing on six collapsed headings hid every
+  // supply behind a click each. An explicit toggle is remembered and wins over that.
+  let openCategories = $state<Record<number, boolean | undefined>>({});
+
+  function isOpen(category: number, itemCount: number): boolean {
+    return openCategories[category] ?? itemCount > 0;
+  }
 
   // Grid stays the default — it's what the page has always been, and the cards carry more per item.
   // The table is for scanning a stocked-up inventory in one pass. Persisted like the other view
@@ -449,7 +455,7 @@
     <div class="space-y-2">
       {#each grouped as group (group.category)}
         <Collapsible.Root
-          open={openCategories[group.category] ?? false}
+          open={isOpen(group.category, group.items.length)}
           onOpenChange={(open: boolean) =>
             (openCategories[group.category] = open)}
         >
@@ -457,7 +463,7 @@
             <Collapsible.Trigger
               class="flex w-full items-center gap-2 rounded-md px-1 py-2 text-left transition-colors hover:bg-muted/40"
             >
-              {#if openCategories[group.category]}
+              {#if isOpen(group.category, group.items.length)}
                 <ChevronDown class="h-4 w-4 text-muted-foreground" />
               {:else}
                 <ChevronRight class="h-4 w-4 text-muted-foreground" />
