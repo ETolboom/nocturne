@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { Card, CardContent } from "$lib/components/ui/card";
   import { Button } from "$lib/components/ui/button";
   import { Badge } from "$lib/components/ui/badge";
   import { Input } from "$lib/components/ui/input";
@@ -11,15 +10,13 @@
   import * as Popover from "$lib/components/ui/popover";
   import LocationCombobox from "$lib/components/inventory/location-combobox.svelte";
   import ExpiryInput from "$lib/components/inventory/expiry-input.svelte";
+  import ItemCard from "$lib/components/inventory/item-card.svelte";
   import { cn } from "$lib/utils";
   import {
     Check,
     MapPin,
     Package,
     Plus,
-    RefreshCw,
-    Undo2,
-    Trash2,
     ChevronDown,
     ChevronRight,
     PencilLine,
@@ -110,12 +107,6 @@
       month: "short",
       day: "numeric",
     });
-  }
-
-  // --- Per-card expand state for the batch breakdown ---
-  let expanded = $state<Record<string, boolean>>({});
-  function toggleExpand(id: string) {
-    expanded[id] = !expanded[id];
   }
 
   // --- Add item picker (catalog vs. New) ---
@@ -411,131 +402,22 @@
         <Collapsible.Content>
           <div class="grid gap-4 pt-3 pb-2 sm:grid-cols-2 xl:grid-cols-3">
             {#each group.items as item (item.id)}
-              <Card>
-                <CardContent class="space-y-4 p-5">
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                      <p class="truncate font-semibold">{item.name}</p>
-                      {#if item.label}
-                        <p class="truncate text-sm text-muted-foreground">
-                          {item.label}
-                        </p>
-                      {/if}
-                    </div>
-                    <div class="flex items-center gap-2">
-                      {#if item.isLow}
-                        <Badge variant="destructive">Low</Badge>
-                      {/if}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        class="h-7 w-7 text-muted-foreground"
-                        onclick={() => handleDelete(item)}
-                        aria-label="Delete item"
-                      >
-                        <Trash2 class="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div class="grid grid-cols-4 gap-2 text-sm">
-                    <div>
-                      <p class="text-xs text-muted-foreground">
-                        {locationFilter ? "Here" : "In stock"}
-                      </p>
-                      <p class="font-semibold">
-                        {item.inStock}
-                        {#if locationFilter}
-                          <span
-                            class="text-xs font-normal text-muted-foreground"
-                          >
-                            / {item.inStockTotal}
-                          </span>
-                        {/if}
-                      </p>
-                    </div>
-                    <div>
-                      <p class="text-xs text-muted-foreground">Threshold</p>
-                      <p class="font-semibold">
-                        {item.lowStockThreshold ?? "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <p class="text-xs text-muted-foreground">Runs out</p>
-                      <p class="font-semibold">
-                        {item.projectedRunOut
-                          ? fmtDate(item.projectedRunOut)
-                          : "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <p class="text-xs text-muted-foreground">Next expiry</p>
-                      <p class="font-semibold">{fmtDate(item.nextExpiry)}</p>
-                    </div>
-                  </div>
-
-                  {#if (item.openBatches?.length ?? 0) > 0}
-                    <button
-                      type="button"
-                      class="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                      onclick={() => toggleExpand(item.id ?? "")}
-                    >
-                      {#if expanded[item.id ?? ""]}
-                        <ChevronDown class="h-3.5 w-3.5" />
-                      {:else}
-                        <ChevronRight class="h-3.5 w-3.5" />
-                      {/if}
-                      {item.openBatches?.length} batch{(item.openBatches
-                        ?.length ?? 0) === 1
-                        ? ""
-                        : "es"}
-                    </button>
-                    {#if expanded[item.id ?? ""]}
-                      <ul class="space-y-1 rounded-md bg-muted/40 p-2 text-xs">
-                        {#each item.openBatches ?? [] as batch (batch.id)}
-                          <li class="flex items-center justify-between gap-2">
-                            <span>{batch.location || "Unlabeled"}</span>
-                            <span class="text-muted-foreground">
-                              {batch.quantity}{batch.expirationDate
-                                ? ` · exp ${fmtDate(batch.expirationDate)}`
-                                : ""}
-                            </span>
-                          </li>
-                        {/each}
-                      </ul>
-                    {/if}
-                  {/if}
-
-                  <div class="flex flex-wrap gap-2">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onclick={() => openRestock(item)}
-                    >
-                      <RefreshCw class="h-3.5 w-3.5" />
-                      Restock
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={(item.openBatches?.length ?? 0) === 0}
-                      onclick={() => openUse(item, false)}
-                    >
-                      <Undo2 class="h-3.5 w-3.5" />
-                      Use
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={(item.openBatches?.length ?? 0) === 0}
-                      onclick={() => openUse(item, true)}
-                    >
-                      <Trash2 class="h-3.5 w-3.5" />
-                      Log waste
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+              <ItemCard
+                name={item.name ?? ""}
+                label={item.label}
+                inStock={item.inStock ?? 0}
+                inStockTotal={locationFilter ? item.inStockTotal : null}
+                lowStockThreshold={item.lowStockThreshold}
+                isLow={item.isLow ?? false}
+                nextExpiry={item.nextExpiry}
+                projectedRunOut={item.projectedRunOut}
+                batches={item.openBatches ?? []}
+                format={fmtDate}
+                onRestock={() => openRestock(item)}
+                onUse={() => openUse(item, false)}
+                onLogWaste={() => openUse(item, true)}
+                onDelete={() => handleDelete(item)}
+              />
             {/each}
 
             <!-- Add-to-category tile: always present, scopes the picker to this category. -->
