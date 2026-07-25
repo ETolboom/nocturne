@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Card, CardContent } from "$lib/components/ui/card";
-  import { Badge } from "$lib/components/ui/badge";
-  import { ChevronRight, MapPin, Package } from "lucide-svelte";
+  import { ChevronRight, MapPin, Package, TriangleAlert } from "lucide-svelte";
   import { getLocationSummaries } from "$api/generated/inventories.generated.remote";
 
   const summariesQuery = getLocationSummaries();
@@ -62,7 +61,7 @@
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
                   {#if summary.hasLowStock}
-                    <Badge variant="destructive">Low</Badge>
+                    <TriangleAlert class="h-4 w-4 text-status-warning" />
                   {/if}
                   <ChevronRight class="h-4 w-4 text-muted-foreground" />
                 </div>

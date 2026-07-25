@@ -23,6 +23,7 @@
     PencilLine,
     LayoutGrid,
     Rows3,
+    TriangleAlert,
   } from "lucide-svelte";
   import {
     getOverview,
@@ -471,7 +472,14 @@
               <span class="text-lg font-semibold">{group.label}</span>
               <Badge variant="secondary">{group.items.length}</Badge>
               {#if group.lowCount > 0}
-                <Badge variant="destructive">{group.lowCount} low</Badge>
+                <!-- Warning, matching the cards it summarises: destructive red reads as an error,
+                     and being low on supplies is a prompt to reorder, not a fault. -->
+                <span
+                  class="inline-flex items-center gap-1 rounded-full border border-status-warning/40 bg-status-warning/10 px-2 py-0.5 text-xs font-medium text-status-warning"
+                >
+                  <TriangleAlert class="h-3 w-3" />
+                  {group.lowCount} low
+                </span>
               {/if}
             </Collapsible.Trigger>
           </h2>

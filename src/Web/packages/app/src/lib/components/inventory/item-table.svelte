@@ -1,8 +1,8 @@
 <script lang="ts">
   import * as Table from "$lib/components/ui/table";
-  import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import { RefreshCw, Trash2, TriangleAlert, Undo2 } from "lucide-svelte";
+  import { cn } from "$lib/utils";
   import type { InventoryBatch } from "$lib/api/generated/nocturne-api-client";
   import type { ItemRow } from "./item-row";
 
@@ -70,7 +70,10 @@
       {#each rows as row (row.id)}
         <Table.Row>
           <Table.Cell class="pl-4">
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5">
+              {#if row.isLow}
+                <TriangleAlert class="h-4 w-4 shrink-0 text-status-warning" />
+              {/if}
               <div class="min-w-0">
                 <p class="truncate font-medium">{row.name}</p>
                 {#if row.label}
@@ -79,15 +82,17 @@
                   </p>
                 {/if}
               </div>
-              {#if row.isLow}
-                <Badge variant="destructive">Low</Badge>
-              {/if}
             </div>
             {#if row.category}
               <p class="text-xs text-muted-foreground">{row.category}</p>
             {/if}
           </Table.Cell>
-          <Table.Cell class="text-right font-medium tabular-nums">
+          <Table.Cell
+            class={cn(
+              "text-right font-medium tabular-nums",
+              row.isLow && "text-status-warning"
+            )}
+          >
             {row.inStock}
             {#if row.inStockTotal != null && row.inStockTotal !== row.inStock}
               <span class="text-xs font-normal text-muted-foreground">
