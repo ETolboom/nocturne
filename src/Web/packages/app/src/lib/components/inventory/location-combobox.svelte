@@ -5,6 +5,10 @@
   import { Check, ChevronsUpDown, Plus } from "lucide-svelte";
   import { cn } from "$lib/utils";
   import { tick } from "svelte";
+  import {
+    isValidLocationName,
+    LOCATION_NAME_MAX_LENGTH,
+  } from "$lib/utils/location-name";
 
   interface Props {
     /** The chosen location, or "" for none. */
@@ -34,6 +38,11 @@
     search.trim().length > 0 &&
       !locations.some((l) => l.toLowerCase() === search.trim().toLowerCase())
   );
+
+  // A location doubles as the address of its own page, so a name the URL can't carry is caught here
+  // rather than on submit. The server re-checks regardless.
+  const nameAllowed = $derived(isValidLocationName(search));
+  const tooLong = $derived(search.trim().length > LOCATION_NAME_MAX_LENGTH);
 
   function choose(location: string) {
     value = location;
@@ -92,7 +101,7 @@
             </Command.Item>
           {/each}
         </Command.Group>
-        {#if isNew}
+        {#if isNew && nameAllowed}
           <Command.Separator />
           <Command.Group>
             <Command.Item
@@ -103,6 +112,16 @@
               Add "{search.trim()}"
             </Command.Item>
           </Command.Group>
+        {:else if isNew}
+          <Command.Separator />
+          <p class="px-3 py-2 text-xs text-destructive">
+            {#if tooLong}
+              Keep the name to {LOCATION_NAME_MAX_LENGTH} characters or fewer.
+            {:else}
+              Letters, numbers, spaces and - _ ' . &amp; ( ) only — characters
+              like / ? # can't be used in a web address.
+            {/if}
+          </p>
         {/if}
       </Command.List>
     </Command.Root>

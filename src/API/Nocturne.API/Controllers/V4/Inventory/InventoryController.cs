@@ -211,6 +211,11 @@ public class InventoryController : ControllerBase
                 Status = StatusCodes.Status400BadRequest,
             });
 
+        // Checked before the item is created: the two writes aren't in one transaction, so a location
+        // rejected at the restock step would otherwise leave an item behind with none of its stock.
+        if (!InventoryLocationName.IsValid(request.InitialBatch?.Location))
+            return BadRequest(InvalidLocation());
+
         var created = await _repo.CreateItemAsync(request.Item, WriteOrigin.Live, cancellationToken);
 
         if (request.InitialBatch is { } batch)
@@ -260,11 +265,15 @@ public class InventoryController : ControllerBase
     [HttpPost("restock")]
     [RemoteCommand(Invalidates = ["GetOverview", "GetHistory", "GetLocations"])]
     [ProducesResponseType(typeof(InventoryStockChange), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<InventoryStockChange>> Restock(
         [FromBody] InventoryRestockRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (!InventoryLocationName.IsValid(request.NewBatch?.Location))
+            return BadRequest(InvalidLocation());
+
         request.Actor ??= User.Identity?.Name;
         try
         {
@@ -308,6 +317,17 @@ public class InventoryController : ControllerBase
     }
 
     #endregion
+
+    /// <summary>
+    /// The 400 body for a storage location that isn't safe to use as a URL segment. Shared by the two
+    /// endpoints that write a location so both reject the same names with the same explanation.
+    /// </summary>
+    private static ProblemDetails InvalidLocation() => new()
+    {
+        Title = "Invalid location name",
+        Detail = InventoryLocationName.ValidationMessage,
+        Status = StatusCodes.Status400BadRequest,
+    };
 }
 
 /// <summary>
